@@ -234,7 +234,7 @@ def change_username():
     if uname_error:
         flash(uname_error, 'danger')
         return redirect(url_for('profile.user_profile', user_id=current_user.id))
-    if User.query.filter_by(username=new_username).first():
+    if User.query.filter(db.func.lower(User.username) == new_username.lower()).first():
         flash('Username already taken.', 'danger')
         return redirect(url_for('profile.user_profile', user_id=current_user.id))
     old_username = current_user.username
@@ -456,7 +456,14 @@ def submit_record():
                         proof_image_filename=proof_image_filename, rating_deco=rating_deco,
                         rating_gameplay=rating_gameplay, rating_difficulty=rating_difficulty, status='approved')
         db.session.add(record)
-        db.session.commit()
+        from sqlalchemy.exc import IntegrityError
+        try:
+            db.session.commit()
+        except IntegrityError:
+            # Unique (user, level) index: a parallel duplicate request lost the race.
+            db.session.rollback()
+            flash('You have already submitted a record for this level.', 'warning')
+            return redirect(url_for('profile.submit_record'))
         # Auto-accepted: run the same side effects a manual approval would
         try:
             recalc_user_points_for_users([current_user.id])

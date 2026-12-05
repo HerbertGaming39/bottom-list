@@ -265,7 +265,14 @@ def black_market_sell(purchase_id):
             return render_template('black_market_sell.html', purchase=purchase, item=item)
         listing = MarketListing(item_id=item.id, seller_id=current_user.id, price=price)
         db.session.add(listing)
-        db.session.commit()
+        from sqlalchemy.exc import IntegrityError
+        try:
+            db.session.commit()
+        except IntegrityError:
+            # Partial unique index on active (seller, item): parallel duplicate.
+            db.session.rollback()
+            flash('You already have this item listed for sale.', 'warning')
+            return redirect(url_for('shop.black_market'))
         flash(f'Listed "{item.name}" for {price} bcoins.', 'success')
         return redirect(url_for('shop.black_market'))
 

@@ -228,6 +228,22 @@ def ensure_schema():
     except Exception:
         _rollback()
 
+    # ── uniqueness guards (concurrent duplicate requests) ─────────────────
+    # Without these, two parallel submissions pass the "already exists" check
+    # and both insert: duplicate records pay bcoins twice and duplicate active
+    # listings let one purchased item be sold to several buyers.
+    for stmt in (
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_record_user_level ON record(user_id, level_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_purchase_user_item ON user_purchase(user_id, item_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_market_listing_active "
+        "ON market_listing(seller_id, item_id) WHERE is_sold = 0",
+    ):
+        try:
+            db.session.execute(text(stmt))
+            db.session.commit()
+        except Exception:
+            _rollback()
+
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 

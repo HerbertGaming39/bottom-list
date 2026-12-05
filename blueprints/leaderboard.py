@@ -18,7 +18,18 @@ def leaderboard_rows(view: str, list_type: str, sort_by: str, filter_device: str
     lt = (list_type or 'main').strip().lower()
     if lt not in ('main', 'challenge', 'platformer', 'all'):
         lt = 'main'
-    cache_key = f'lb:{view}:{lt}:{sort_by or ""}:{filter_device or ""}:{filter_status or ""}'
+    # Whitelist filter values: they become cache keys and each new key costs a
+    # full aggregation, so arbitrary strings are a cheap way to thrash the cache.
+    sort_by = (sort_by or 'points').strip().lower()
+    if sort_by not in ('points', 'records', 'username', 'recent', 'name'):
+        sort_by = 'points'
+    filter_status = (filter_status or '').strip().lower()
+    if filter_status not in ('', 'active', 'verified'):
+        filter_status = ''
+    filter_device = (filter_device or '').strip().lower()
+    if filter_device not in ('', 'pc', 'mobile'):
+        filter_device = ''
+    cache_key = f'lb:{view}:{lt}:{sort_by}:{filter_device}:{filter_status}'
     cached = cache_get(cache_key)
     if cached is not None:
         return cached[0], cached[1], cached[2], cached[3]

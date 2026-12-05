@@ -25,7 +25,7 @@ from auxiliary.discord_webhooks import (
 )
 from utils.security import (
     get_csrf_token, validate_csrf, verify_captcha, trim_pw,
-    get_captcha_provider, get_captcha_site_key
+    get_captcha_provider, get_captcha_site_key, validate_username
 )
 
 auth_bp = Blueprint('auth', __name__)
@@ -78,7 +78,9 @@ def verify_2fa():
         session.pop('pending_2fa_user_id', None)
         return redirect(url_for('auth.login'))
     if request.method == 'POST':
-        from utils.security import totp_verify
+        from utils.security import totp_verify, rate_limited
+        if rate_limited('2fa_verify', limit=10, window_seconds=300):
+            abort(429)
         code = (request.form.get('totp_code') or '').strip()
         if totp_verify(user.totp_secret, code):
             if bool(getattr(user, 'is_disabled', False)):
@@ -184,7 +186,7 @@ def discord_link():
         return redirect(url_for('auth.login'))
     if not discord_oauth_ready():
         flash('Discord linking is not configured.', 'danger')
-        return redirect(request.referrer or url_for('main.home'))
+        return redirect(_safe_next(request.referrer, url_for('main.home')))
     state = uuid.uuid4().hex
     session['discord_oauth_state'] = state
     session['discord_oauth_mode'] = mode
@@ -300,9 +302,11 @@ def discord_callback():
         # instantly. Original username derived from the Discord name (made
         # unique); user can change it later in profile settings.
         base_name = ''.join(ch for ch in username if ch.isalnum() or ch in ('_', '.', '-'))[:24] or 'player'
+        if len(base_name) < 2 or validate_username(base_name):
+            base_name = 'player'
         candidate = base_name
         suffix = 1
-        while User.query.filter_by(username=candidate).first():
+        while User.query.filter(db.func.lower(User.username) == candidate.lower()).first():
             candidate = f'{base_name}{suffix}'
             suffix += 1
             if suffix > 999:
