@@ -112,7 +112,7 @@
                             {% elif record.proof_image_filename %}
                             <a href="{{ url_for('static', filename='record_proofs/' ~ record.proof_image_filename) }}" target="_blank" class="text-blue-400 hover:text-blue-300 text-sm">View</a>
                             {% else %}
-                            <span class="text-gray-500 text-sm">—</span>
+                            <span class="text-gray-500 text-sm">-</span>
                             {% endif %}
                         </td>
                         <td class="py-4 text-gray-500 text-sm">{{ record.device or 'unknown' }}</td>

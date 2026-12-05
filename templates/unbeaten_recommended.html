@@ -21,13 +21,13 @@
             </a>
             <div class="text-sm text-gray-400">by <span class="text-gray-200">{{ recommended.creator }}</span></div>
             <div class="text-sm text-gray-400">Position: {{ ('#' ~ recommended.position) if recommended.position else 'Unrated' }}</div>
-            <div class="text-sm text-gray-300">Tags: {{ recommended.categories or '—' }}</div>
+            <div class="text-sm text-gray-300">Tags: {{ recommended.categories or '-' }}</div>
             <div class="pt-2 border-t border-slate-700">
                 <div class="text-sm text-gray-400 mb-2">Community ratings</div>
                 <div class="grid grid-cols-3 gap-2 text-sm">
-                    <div class="bg-slate-800/60 rounded px-3 py-2"><span class="text-gray-400">Deco</span><div class="text-white font-semibold">{{ rec_ratings.deco if rec_ratings.deco is not none else '—' }}</div></div>
-                    <div class="bg-slate-800/60 rounded px-3 py-2"><span class="text-gray-400">Gameplay</span><div class="text-white font-semibold">{{ rec_ratings.gameplay if rec_ratings.gameplay is not none else '—' }}</div></div>
-                    <div class="bg-slate-800/60 rounded px-3 py-2"><span class="text-gray-400">Enjoyment</span><div class="text-white font-semibold">{{ rec_ratings.enjoyment if rec_ratings.enjoyment is not none else '—' }}</div></div>
+                    <div class="bg-slate-800/60 rounded px-3 py-2"><span class="text-gray-400">Deco</span><div class="text-white font-semibold">{{ rec_ratings.deco if rec_ratings.deco is not none else '-' }}</div></div>
+                    <div class="bg-slate-800/60 rounded px-3 py-2"><span class="text-gray-400">Gameplay</span><div class="text-white font-semibold">{{ rec_ratings.gameplay if rec_ratings.gameplay is not none else '-' }}</div></div>
+                    <div class="bg-slate-800/60 rounded px-3 py-2"><span class="text-gray-400">Enjoyment</span><div class="text-white font-semibold">{{ rec_ratings.enjoyment if rec_ratings.enjoyment is not none else '-' }}</div></div>
                 </div>
             </div>
             <div class="pt-2">

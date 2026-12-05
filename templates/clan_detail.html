@@ -12,7 +12,7 @@
                     <span class="text-xs bg-emerald-600/20 text-emerald-300 border border-emerald-700/40 px-2 py-1 rounded-full">Member</span>
                 {% endif %}
             </div>
-            <div class="text-sm text-gray-400">Owner: <span class="text-gray-200 font-semibold">{{ clan.owner.username if clan.owner else '—' }}</span></div>
+            <div class="text-sm text-gray-400">Owner: <span class="text-gray-200 font-semibold">{{ clan.owner.username if clan.owner else '-' }}</span></div>
             {% if clan.description %}
                 <div class="text-gray-300 mt-3 max-w-3xl">{{ clan.description }}</div>
             {% else %}

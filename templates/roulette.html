@@ -10,7 +10,7 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <div class="lg:col-span-2">
         <div class="relative h-32 overflow-hidden rounded bg-slate-900 border border-slate-800">
-          <div class="absolute inset-y-0 left-1/2 w-0.5 bg-purple-500"></div>
+          <div class="absolute inset-y-0 left-1/2 w-0.5 bg-purple-500 z-10"></div>
           <div id="track" class="flex items-center gap-3 will-change-transform" style="transform: translateX(0)"></div>
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-900/90 via-transparent to-slate-900/90"></div>
         </div>
@@ -25,9 +25,10 @@
         <div class="mt-4 glass-panel p-4 rounded-lg">
           <div class="flex items-center justify-between gap-3">
             <div class="text-sm text-gray-300 font-semibold">Chosen</div>
-            <button id="reopen-result" class="hidden bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded transition-colors">Come back</button>
+            <button id="reopen-result" class="hidden bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded transition-colors">Submit result</button>
           </div>
           <div id="chosen" class="mt-2 text-gray-200 text-sm sm:text-base break-words"></div>
+          <div id="goal" class="mt-1 text-xs text-purple-300"></div>
         </div>
       </div>
 
@@ -42,11 +43,12 @@
                 <option value="fast">Fast</option>
               </select>
             </label>
-            <label class="text-xs text-gray-400">Category
+            <label class="text-xs text-gray-400">List
               <select id="category-filter" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
-                <option value="all">All Levels</option>
-                <option value="main">Main List</option>
-                <option value="challenge">Challenge List</option>
+                <option value="all">All levels</option>
+                <option value="main">Main</option>
+                <option value="challenge">Challenge</option>
+                <option value="platformer">Platformer</option>
               </select>
             </label>
             <label class="text-xs text-gray-400">Verified
@@ -56,14 +58,13 @@
                 <option value="both">Both</option>
               </select>
             </label>
-            <label class="text-xs text-gray-400">Top
-              <select id="top-filter" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
-                <option value="0" selected>All</option>
-                <option value="50">Top 50</option>
-                <option value="25">Top 25</option>
-                <option value="10">Top 10</option>
-              </select>
-            </label>
+            <div class="text-xs text-gray-400">Top range
+              <div class="mt-1 flex items-center gap-1">
+                <input id="top-min" type="number" min="0" step="1" placeholder="min" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-sm">
+                <span class="text-gray-500">-</span>
+                <input id="top-max" type="number" min="0" step="1" placeholder="max" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-sm">
+              </div>
+            </div>
           </div>
 
           <div class="mt-4 flex items-center justify-between gap-3">
@@ -86,11 +87,37 @@
           <div class="mt-3">
             <input id="player-name" type="text" maxlength="32" placeholder="NAME" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white w-full text-center">
           </div>
-          <div class="mt-3 flex items-center justify-between gap-3">
+          <div class="mt-3">
             <div id="room-status" class="text-sm text-gray-300">Single-player</div>
-            <div id="game-status" class="text-xs text-gray-500"></div>
+            <div id="game-status" class="text-xs text-gray-500 mt-1"></div>
           </div>
         </div>
+      </div>
+    </div>
+
+    <div id="gun-wrap" class="mt-4 hidden">
+      <div class="glass-panel p-4 rounded-lg">
+        <div class="flex items-center justify-between mb-2">
+          <div class="text-sm text-gray-300 font-semibold">Gun Game</div>
+          <div id="rr-status" class="text-xs text-gray-400"></div>
+        </div>
+        <div class="relative mx-auto" style="width:min(92vw,420px);height:min(92vw,420px)">
+          <div class="absolute inset-6 rounded-full border border-slate-700/70"></div>
+          <div id="rr-players" class="absolute inset-0"></div>
+          <div id="rr-gun" class="absolute left-1/2 top-1/2 w-20 h-20 transition-transform duration-700" style="transform:translate(-50%,-50%)">
+            <img src="{{ url_for('static', filename='gund.png') }}" alt="gun" class="w-full h-full object-contain">
+          </div>
+        </div>
+        <div id="rr-shot" class="text-center text-sm text-gray-200 mt-2"></div>
+        <div class="mt-3 flex flex-wrap gap-2 justify-center items-center">
+          <input id="rr-percent" type="number" min="0" max="100" step="0.1" placeholder="%" class="hidden w-24 bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-center">
+          <button id="rr-win" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded">I beat it</button>
+          <button id="rr-fail" class="hidden bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-2 rounded">I failed</button>
+          <button id="rr-decline" class="hidden bg-red-700 hover:bg-red-800 text-white text-sm px-3 py-2 rounded">Decline (lose a life)</button>
+          <button id="rr-approve" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded">Approve</button>
+          <button id="rr-reject" class="hidden bg-red-700 hover:bg-red-800 text-white text-sm px-3 py-2 rounded">Reject</button>
+        </div>
+        <div id="rr-log" class="mt-3 text-xs text-gray-400 text-center"></div>
       </div>
     </div>
 
@@ -127,6 +154,7 @@
               <option value="all">All</option>
               <option value="main">Main</option>
               <option value="challenge">Challenge</option>
+              <option value="platformer">Platformer</option>
             </select>
           </label>
           <label class="text-sm text-gray-300">Verified
@@ -136,13 +164,31 @@
               <option value="both">Both</option>
             </select>
           </label>
-          <label class="text-sm text-gray-300">Top
-            <select id="room-top-n" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white">
-              <option value="0">All</option>
-              <option value="50">Top 50</option>
-              <option value="25">Top 25</option>
-              <option value="10">Top 10</option>
+          <div class="text-sm text-gray-300">Position range
+            <div class="mt-1 flex items-center gap-1">
+              <input id="room-top-min" type="number" min="0" step="1" placeholder="top min" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white">
+              <span class="text-gray-500">-</span>
+              <input id="room-top-max" type="number" min="0" step="1" placeholder="top max" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white">
+            </div>
+          </div>
+          <label class="text-sm text-gray-300">Mode
+            <select id="room-mode" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white">
+              <option value="beat">Beat the level</option>
+              <option value="percent">Reach a percentage</option>
             </select>
+          </label>
+          <div id="percent-wrap" class="text-sm text-gray-300 hidden">
+            <div class="mb-1">Required %</div>
+            <div class="text-xs text-gray-400">Random every round (1-99%).</div>
+          </div>
+          <label class="text-sm text-gray-300">Game
+            <select id="room-game" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white">
+              <option value="classic">Classic roulette</option>
+              <option value="gun">Gun Game</option>
+            </select>
+          </label>
+          <label class="text-sm text-gray-300">Lives (Gun Game)
+            <input id="room-lives" type="number" min="1" max="10" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white" value="3">
           </label>
           <label class="text-sm text-gray-300">Rounds
             <input id="max-rounds" type="number" min="1" max="200" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white" value="15">
@@ -159,12 +205,21 @@
               <input id="require-proof" type="checkbox" class="h-4 w-4 accent-purple-600">
               Require screenshot proof
             </label>
+            <label class="text-sm text-gray-300 flex items-center gap-2">
+              <input id="split-spins" type="checkbox" class="h-4 w-4 accent-purple-600">
+              Everyone gets their own level
+            </label>
+            <label class="text-sm text-gray-300 flex items-center gap-2">
+              <input id="room-approve" type="checkbox" class="h-4 w-4 accent-purple-600" checked>
+              Owner approves wins
+            </label>
           </div>
         </div>
         <div class="mt-3 flex flex-wrap gap-2">
           <button id="save-room-settings" class="bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-2 rounded">Save</button>
           <button id="close-room" class="bg-red-700 hover:bg-red-800 text-white text-sm px-3 py-2 rounded">Close room</button>
         </div>
+        <div class="mt-2 text-xs text-gray-500">“Everyone gets their own level” gives every player a separate spin each round, and no two players get the same level in a round.</div>
         <div class="mt-4">
           <div class="text-sm text-gray-300 mb-2">Tags</div>
           <div id="room-tags" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"></div>
@@ -174,7 +229,10 @@
 
     <div id="results-wrap" class="mt-6 hidden">
       <div class="glass-panel p-4 rounded-lg text-left">
-        <div class="text-sm text-gray-300 font-semibold mb-3">Results</div>
+        <div class="flex items-center justify-between mb-3">
+          <div class="text-sm text-gray-300 font-semibold">Results</div>
+          <div id="winner" class="text-xs text-yellow-300"></div>
+        </div>
         <div id="results" class="space-y-2"></div>
       </div>
     </div>
@@ -186,6 +244,7 @@
   <div class="relative glass-panel p-6 rounded-lg w-[95%] max-w-lg text-left">
     <div class="text-xl font-bold text-white">Submit attempt</div>
     <div id="result-level" class="text-sm text-gray-300 mt-1"></div>
+    <div id="result-goal" class="text-xs text-purple-300 mt-1"></div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
       <label class="text-sm text-gray-300">First try %
         <input id="first-try" type="number" min="0" max="100" step="0.1" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white">
@@ -207,1154 +266,1202 @@
     </div>
   </div>
 </div>
+
 <script>
-const track = document.getElementById('track')
-const spinBtn = document.getElementById('spin')
-const skipBtn = document.getElementById('skip')
-const openLink = document.getElementById('open')
-const chosenEl = document.getElementById('chosen')
-const reopenResultBtn = document.getElementById('reopen-result')
-const speedControl = document.getElementById('speed-control')
-const categoryFilter = document.getElementById('category-filter')
-const verifiedFilter = document.getElementById('verified-filter')
-const topFilter = document.getElementById('top-filter')
-const noRepeatInput = document.getElementById('no-repeat')
-const resetRouletteBtn = document.getElementById('reset-roulette')
-const collapseBtn = document.getElementById('collapse-btn')
-const roomCreateBtn = document.getElementById('room-create')
-const roomJoinBtn = document.getElementById('room-join')
-const roomLeaveBtn = document.getElementById('room-leave')
-const roomCodeInput = document.getElementById('room-code')
-const playerNameInput = document.getElementById('player-name')
-const roomStatusEl = document.getElementById('room-status')
-const gameStatusEl = document.getElementById('game-status')
-const playersWrap = document.getElementById('players-wrap')
-const playersEl = document.getElementById('players')
-const publicRoomsWrap = document.getElementById('public-rooms-wrap')
-const publicRoomsEl = document.getElementById('public-rooms')
-const refreshPublicRoomsBtn = document.getElementById('refresh-public-rooms')
-const roomSettingsWrap = document.getElementById('room-settings')
-const roomListTypeSelect = document.getElementById('room-list-type')
-const roomVerifiedModeSelect = document.getElementById('room-verified-mode')
-const maxRoundsInput = document.getElementById('max-rounds')
-const maxAttemptsInput = document.getElementById('max-attempts')
-const roomTopNSelect = document.getElementById('room-top-n')
-const roomPublicInput = document.getElementById('room-public')
-const requireProofInput = document.getElementById('require-proof')
-const saveRoomSettingsBtn = document.getElementById('save-room-settings')
-const closeRoomBtn = document.getElementById('close-room')
-const roomTagsEl = document.getElementById('room-tags')
-const singleSettingsWrap = document.getElementById('single-settings')
-const singleTagsEl = document.getElementById('single-tags')
-const resultsWrap = document.getElementById('results-wrap')
-const resultsEl = document.getElementById('results')
+const TAGS = {{ roulette_tags|tojson }};
+const AUTH_USER_ID = {{ auth_user_id|tojson }};
+const AUTH_USERNAME = {{ auth_username|tojson }};
+const IS_AUTH = AUTH_USER_ID !== null;
+const IS_STAFF = {{ 'true' if current_user.is_authenticated and (current_user.is_admin or current_user.is_mod) else 'false' }};
 
-const modal = document.getElementById('result-modal')
-const modalBackdrop = document.getElementById('result-backdrop')
-const modalLevel = document.getElementById('result-level')
-const firstTryInput = document.getElementById('first-try')
-const bestTryInput = document.getElementById('best-try')
-const attemptsUsedInput = document.getElementById('attempts-used')
-const proofFileInput = document.getElementById('proof-file')
-const proofNote = document.getElementById('proof-note')
-const cancelResultBtn = document.getElementById('cancel-result')
-const submitResultBtn = document.getElementById('submit-result')
+const el = (id) => document.getElementById(id);
+const track = el('track');
+const spinBtn = el('spin');
+const skipBtn = el('skip');
+const openLink = el('open');
+const chosenEl = el('chosen');
+const goalEl = el('goal');
+const reopenResultBtn = el('reopen-result');
+const speedControl = el('speed-control');
+const categoryFilter = el('category-filter');
+const verifiedFilter = el('verified-filter');
+const topMinInput = el('top-min');
+const topMaxInput = el('top-max');
+const noRepeatInput = el('no-repeat');
+const resetRouletteBtn = el('reset-roulette');
+const collapseBtn = el('collapse-btn');
+const roomCreateBtn = el('room-create');
+const roomJoinBtn = el('room-join');
+const roomLeaveBtn = el('room-leave');
+const roomCodeInput = el('room-code');
+const playerNameInput = el('player-name');
+const roomStatusEl = el('room-status');
+const gameStatusEl = el('game-status');
+const playersWrap = el('players-wrap');
+const playersEl = el('players');
+const publicRoomsWrap = el('public-rooms-wrap');
+const publicRoomsEl = el('public-rooms');
+const refreshPublicRoomsBtn = el('refresh-public-rooms');
+const roomSettingsWrap = el('room-settings');
+const roomListTypeSelect = el('room-list-type');
+const roomVerifiedModeSelect = el('room-verified-mode');
+const roomTopMinInput = el('room-top-min');
+const roomTopMaxInput = el('room-top-max');
+const roomModeSelect = el('room-mode');
+const percentWrap = el('percent-wrap');
+const maxRoundsInput = el('max-rounds');
+const maxAttemptsInput = el('max-attempts');
+const roomPublicInput = el('room-public');
+const requireProofInput = el('require-proof');
+const splitSpinsInput = el('split-spins');
+const roomGameSelect = el('room-game');
+const roomLivesInput = el('room-lives');
+const roomApproveInput = el('room-approve');
+const gunWrap = el('gun-wrap');
+const rrPlayers = el('rr-players');
+const rrGun = el('rr-gun');
+const rrStatus = el('rr-status');
+const rrShot = el('rr-shot');
+const rrPercent = el('rr-percent');
+const rrWin = el('rr-win');
+const rrFail = el('rr-fail');
+const rrDecline = el('rr-decline');
+const rrApprove = el('rr-approve');
+const rrReject = el('rr-reject');
+const rrLog = el('rr-log');
+const saveRoomSettingsBtn = el('save-room-settings');
+const closeRoomBtn = el('close-room');
+const roomTagsEl = el('room-tags');
+const singleSettingsWrap = el('single-settings');
+const singleTagsEl = el('single-tags');
+const resultsWrap = el('results-wrap');
+const resultsEl = el('results');
+const winnerEl = el('winner');
 
-let pool = []
-let items = []
-let itemWidth = { step: 0, card: 0 }
-let chosen = null
-let ready = false
-let currentSpeed = 'normal'
-let currentCategory = 'all'
-let currentVerifiedMode = 'verified'
-let currentTopN = 0
-let isCollapsed = false
-let isAnimatingSpin = false
-let pendingTrackRebuild = false
-let roomCode = null
-let roomConfig = { max_rounds: 15, max_attempts: 10, current_round: 0, require_proof: false }
-let roomMeta = { category: 'all', verified_mode: 'verified', tags: [], top_n: 0, is_public: false, closed: false, no_repeat: false, players: [] }
-let roomResults = []
-let localResults = []
-let pendingResultLevel = null
-let pendingRoundNo = 0
-let lastPrompt = { levelId: null, roundNo: null }
-let lastResultPrompt = null
-let roomSettingsDirty = false
+const modal = el('result-modal');
+const modalBackdrop = el('result-backdrop');
+const modalLevel = el('result-level');
+const modalGoal = el('result-goal');
+const firstTryInput = el('first-try');
+const bestTryInput = el('best-try');
+const attemptsUsedInput = el('attempts-used');
+const proofFileInput = el('proof-file');
+const proofNote = el('proof-note');
+const cancelResultBtn = el('cancel-result');
+const submitResultBtn = el('submit-result');
 
-const TAGS = ['2.1','2.2','Medium','Long','XL','XXL+','Ship','Cube','Wave','Robot','UFO','Spider','Swing Copter','Dual','Timings','Memory','Nerve Control','Slow Paced','Fast Paced','High CPS','Chokepoints','buffer click abuse','buffer click']
-const AUTH_USER_ID = {{ auth_user_id|tojson }}
-const AUTH_USERNAME = {{ auth_username|tojson }}
-const IS_AUTH = AUTH_USER_ID !== null
-const IS_STAFF = {{ 'true' if current_user.is_authenticated and (current_user.is_admin or current_user.is_mod) else 'false' }}
+const solo = { category: 'all', verified: 'verified', topMin: 0, topMax: 0, tags: new Set(), noRepeat: false };
+let pool = [];
+let items = [];
+let itemWidth = { step: 0, card: 0 };
+let chosen = null;
+let ready = false;
+let currentSpeed = 'normal';
+let isCollapsed = false;
+let isAnimating = false;
+let pendingRebuild = false;
+let room = null;
+let roomCode = null;
+let roomToken = '';
+let myRound = 0;
+let myTarget = 0;
+let myLevel = null;
+let pendingPrompt = null;
+let promptedKey = '';
+let pollTimer = null;
+let poolIds = '';
+let settingsDirty = false;
 
 function ensurePlayerId() {
-  let id = localStorage.getItem('roulette_player_id') || ''
-  if (id) return id
-  try {
-    id = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ''
-  } catch (e) {
-    id = ''
-  }
-  if (!id) {
-    id = `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`
-  }
-  localStorage.setItem('roulette_player_id', id)
-  return id
+  let id = localStorage.getItem('roulette_player_id') || '';
+  if (id) return id;
+  try { id = (crypto && crypto.randomUUID) ? crypto.randomUUID() : ''; } catch (e) { id = ''; }
+  if (!id) id = `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  localStorage.setItem('roulette_player_id', id);
+  return id;
 }
 
-const playerId = IS_AUTH ? `user:${AUTH_USER_ID}` : ensurePlayerId()
+const playerId = IS_AUTH ? `user:${AUTH_USER_ID}` : ensurePlayerId();
 
 if (IS_AUTH) {
-  playerNameInput.value = AUTH_USERNAME || ''
-  playerNameInput.disabled = true
-  playerNameInput.classList.add('opacity-60')
+  playerNameInput.value = AUTH_USERNAME || '';
+  playerNameInput.disabled = true;
+  playerNameInput.classList.add('opacity-60');
 } else {
-  playerNameInput.value = localStorage.getItem('roulette_player_name') || ''
+  playerNameInput.value = localStorage.getItem('roulette_player_name') || '';
   playerNameInput.addEventListener('change', () => {
-    const v = (playerNameInput.value || '').trim().slice(0, 32)
-    playerNameInput.value = v
-    localStorage.setItem('roulette_player_name', v)
-  })
+    const v = (playerNameInput.value || '').trim().slice(0, 32);
+    playerNameInput.value = v;
+    localStorage.setItem('roulette_player_name', v);
+  });
 }
 
-function renderTagGrid(container, cls) {
-  if (!container) return
-  const c = cls || 'roulette-tag'
-  container.innerHTML = TAGS.map(t => {
-    const key = escapeHtml(t)
-    return `<label class="inline-flex items-center gap-2 bg-slate-800 px-2 py-1 rounded">
-      <input type="checkbox" class="${c} h-4 w-4 accent-purple-600" value="${key}">
-      <span class="text-xs text-gray-300">${key}</span>
-    </label>`
-  }).join('')
-}
-
-function selectedTags(container, cls) {
-  const out = []
-  if (!container) return out
-  const c = cls || 'roulette-tag'
-  for (const el of container.querySelectorAll(`.${c}`)) {
-    if (el.checked) out.push(el.value)
-  }
-  return out
-}
-
-function setSelectedTags(container, tags, cls) {
-  if (!container) return
-  const c = cls || 'roulette-tag'
-  const want = new Set((tags || []).map(t => String(t || '').toLowerCase()))
-  for (const el of container.querySelectorAll(`.${c}`)) {
-    el.checked = want.has(String(el.value || '').toLowerCase())
-  }
-}
-
-function renderPlayers(list) {
-  if (!playersEl) return
-  const players = (list || []).slice(0, 50).map(p => ({
-    id: String((p && p.id) ? p.id : ''),
-    name: (p && p.name) ? p.name : 'Player',
-    is_owner: !!(p && p.is_owner)
-  }))
-  if (!players.length) {
-    playersEl.innerHTML = '<span class="text-gray-500 text-sm">No players</span>'
-    return
-  }
-  const canKick = isOwner() || IS_STAFF
-  playersEl.innerHTML = players.map(p => {
-    const ownerBadge = p.is_owner ? '<span class="text-[10px] text-yellow-300 ml-1">owner</span>' : ''
-    const kickBtn = (canKick && p.id && p.id !== playerId && !p.is_owner)
-      ? `<button class="kick-player text-[10px] px-2 py-0.5 rounded bg-red-700/60 text-red-100 hover:bg-red-700" data-kick="${escapeHtml(p.id)}">Kick</button>`
-      : ''
-    return `<div class="inline-flex items-center gap-2 bg-slate-800 border border-slate-700 rounded px-2 py-1">
-      <span class="text-xs text-gray-200">${escapeHtml(p.name)}${ownerBadge}</span>
-      ${kickBtn}
-    </div>`
-  }).join('')
-  for (const btn of playersEl.querySelectorAll('.kick-player')) {
-    btn.addEventListener('click', async () => {
-      if (!inRoom()) return
-      const pid = btn.dataset.kick || ''
-      if (!pid) return
-      btn.disabled = true
-      try {
-        await fetch('/api/roulette/room/kick', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ code: roomCode, owner_token: ownerTokenFor(roomCode), player_id: pid })
-        })
-      } catch (e) {}
-      btn.disabled = false
-      await fetchPool()
-    })
-  }
-}
-
-function roomLabel(r) {
-  const parts = []
-  const cat = (r.category || 'all')
-  if (cat !== 'all') parts.push(cat)
-  const vm = (r.verified_mode || 'verified')
-  if (vm !== 'verified') parts.push(vm)
-  const topN = Number(r.top_n || 0)
-  if (topN > 0) parts.push(`top ${topN}`)
-  const tags = (r.tags || [])
-  if (tags.length) parts.push(`${tags.length} tags`)
-  return parts.join(' • ')
-}
-
-async function refreshPublicRooms() {
-  if (!publicRoomsEl) return
-  if (inRoom()) return
-  try {
-    const res = await fetch('/api/roulette/rooms/public')
-    const data = await res.json()
-    const rooms = data.rooms || []
-    if (!rooms.length) {
-      publicRoomsEl.innerHTML = '<div class="text-gray-500 text-sm">No public rooms right now.</div>'
-      return
-    }
-    publicRoomsEl.innerHTML = rooms.slice(0, 12).map(r => {
-      const code = escapeHtml(r.code || '')
-      const owner = escapeHtml(r.owner_name || 'Owner')
-      const players = Number(r.players_count || 0)
-      const label = escapeHtml(roomLabel(r))
-      return `<div class="bg-slate-800/30 rounded px-3 py-2 flex items-center justify-between gap-3">
-        <div>
-          <div class="text-white font-semibold">${code} <span class="text-gray-400 font-normal">by ${owner}</span></div>
-          <div class="text-xs text-gray-400">${players} player${players === 1 ? '' : 's'}${label ? ` • ${label}` : ''}</div>
-        </div>
-        <button class="join-public bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1 rounded" data-code="${code}">Join</button>
-      </div>`
-    }).join('')
-    for (const btn of publicRoomsEl.querySelectorAll('.join-public')) {
-      btn.addEventListener('click', async () => {
-        const code = (btn.dataset.code || '').toUpperCase()
-        roomCodeInput.value = code
-        roomJoinBtn.click()
-      })
-    }
-  } catch (e) {}
-}
-
-if (refreshPublicRoomsBtn) {
-  refreshPublicRoomsBtn.addEventListener('click', refreshPublicRooms)
-}
-
-function inRoom() {
-  return !!roomCode
-}
-
-function ownerTokenFor(code) {
-  if (!code) return ''
-  return localStorage.getItem(`roulette_owner_token:${code}`) || ''
-}
-
-function isOwner() {
-  return inRoom() && !!ownerTokenFor(roomCode)
-}
-
-function setRoomUi(nextCode, category) {
-  roomSettingsDirty = false
-  roomCode = nextCode
-  if (roomCode) {
-    roomStatusEl.textContent = `Room: ${roomCode}`
-    roomLeaveBtn.disabled = false
-    categoryFilter.disabled = true
-    verifiedFilter.disabled = true
-    topFilter.disabled = true
-    if (category) {
-      currentCategory = category
-      categoryFilter.value = category
-    }
-  } else {
-    roomStatusEl.textContent = 'Single-player'
-    roomLeaveBtn.disabled = true
-    categoryFilter.disabled = false
-    verifiedFilter.disabled = false
-    topFilter.disabled = false
-  }
-  roomSettingsWrap.classList.toggle('hidden', !isOwner())
-  if (singleSettingsWrap) singleSettingsWrap.classList.toggle('hidden', inRoom())
-  resultsWrap.classList.toggle('hidden', !inRoom() && localResults.length === 0)
-  playersWrap.classList.toggle('hidden', !inRoom())
-  publicRoomsWrap.classList.toggle('hidden', inRoom())
-}
-
-function card(lv) {
-  const d = document.createElement('div')
-  d.className = 'w-64 h-24 flex-none glass-panel rounded flex items-center justify-center px-4'
-  const id = displayLevelId(lv)
-  d.textContent = `${id ? `ID ${id} • ` : ''}${lv.name} — ${lv.creator}`
-  d.dataset.id = lv.id
-  return d
-}
-
-function levelNo(lv) {
-  if (!lv) return ''
-  return lv.position ? lv.position : lv.id
-}
-
-function displayLevelId(lv) {
-  if (!lv) return ''
-  const gd = String(lv.gd_level_id || '').trim()
-  if (gd) return gd
-  return String(lv.id || '').trim()
-}
-
-function syncReopenBtn() {
-  if (!reopenResultBtn) return
-  const show = inRoom() && !!lastResultPrompt && modal.classList.contains('hidden')
-  reopenResultBtn.classList.toggle('hidden', !show)
-}
-
-function buildTrack() {
-  track.innerHTML = ''
-  items = []
-  const base = pool.slice()
-  if (base.length === 0) return
-  const repeats = 12
-  for (let r = 0; r < repeats; r++) {
-    for (const lv of base) {
-      const c = card(lv)
-      track.appendChild(c)
-      items.push(c)
-    }
-  }
-  const measure = () => {
-    const stepWidth = items.length > 1 ? (items[1].offsetLeft - items[0].offsetLeft) : items[0].getBoundingClientRect().width
-    const cardWidth = items[0].getBoundingClientRect().width
-    itemWidth = { step: stepWidth, card: cardWidth }
-    ready = true
-    if (!inRoom() || isOwner() || IS_STAFF) spinBtn.disabled = false
-  }
-  track.style.transform = 'translateX(0px)'
-  track.style.transition = 'none'
-  requestAnimationFrame(() => measure())
-}
-
-function indexOfChosen(id) {
-  for (let i = items.length - pool.length; i < items.length; i++) {
-    if (items[i].dataset.id == id) return i
-  }
-  return items.length - 1
-}
-
-async function fetchPool() {
-  spinBtn.disabled = true
-  if (inRoom()) {
-    const name = (playerNameInput.value || '').trim()
-    const qs = `code=${encodeURIComponent(roomCode)}&player_id=${encodeURIComponent(playerId)}&player_name=${encodeURIComponent(name)}`
-    const res = await fetch(`/api/roulette/room/state?${qs}`)
-    const data = await res.json()
-    if (data.error) {
-      setRoomUi(null)
-      await fetchPool()
-      return
-    }
-    pool = data.levels || []
-    roomConfig = {
-      max_rounds: data.max_rounds || 15,
-      max_attempts: data.max_attempts || 10,
-      current_round: data.current_round || 0,
-      require_proof: !!data.require_proof
-    }
-    roomMeta = {
-      category: data.category || roomMeta.category,
-      verified_mode: data.verified_mode || roomMeta.verified_mode,
-      tags: data.tags || roomMeta.tags,
-      is_public: !!data.is_public,
-      closed: !!data.closed,
-      top_n: data.top_n || roomMeta.top_n,
-      no_repeat: !!data.no_repeat,
-      players: data.players || []
-    }
-    roomResults = data.results || []
-    syncRoomUi()
-    renderResults(roomResults)
-    renderPlayers(roomMeta.players)
-    if (data.last_level) {
-      chosen = data.last_level
-      chosenEl.textContent = `Chosen: ID ${displayLevelId(chosen)} • ${chosen.name} — ${chosen.creator}`
-      openLink.href = `/level/${chosen.id}`
-      openLink.classList.remove('pointer-events-none')
-      openLink.classList.remove('opacity-50')
-      skipBtn.disabled = !(isOwner() || IS_STAFF)
-    }
-  } else {
-    let url = '/api/roulette/pool'
-    const tags = selectedTags(singleTagsEl, 'roulette-tag-single')
-    const qs = new URLSearchParams()
-    qs.set('category', currentCategory)
-    qs.set('verified_mode', currentVerifiedMode)
-    qs.set('top_n', String(currentTopN || 0))
-    if (tags.length) qs.set('tags', tags.join(','))
-    if (noRepeatEnabled()) qs.set('no_repeat', '1')
-    url += `?${qs.toString()}`
-    const res = await fetch(url)
-    const data = await res.json()
-    pool = data.levels || []
-  }
-  buildTrack()
-}
-
-function spinDurationMs() {
-  if (currentSpeed === 'slow') return 6000
-  if (currentSpeed === 'fast') return 1500
-  return 3500
-}
-
-function canMutateRoomPool() {
-  return inRoom() && (isOwner() || IS_STAFF)
-}
-
-function noRepeatEnabled() {
-  if (inRoom()) return !!roomMeta.no_repeat
-  return !!(noRepeatInput && noRepeatInput.checked)
-}
-
-function markRoomSettingsEditing() {
-  roomSettingsDirty = true
-}
-
-function roomSettingsIsEditing() {
-  return roomSettingsDirty
-}
-
-function syncRoomUi() {
-  if (inRoom()) {
-    const parts = [
-      `Round ${roomConfig.current_round}/${roomConfig.max_rounds}`,
-      `Max attempts ${roomConfig.max_attempts}`,
-      `Proof ${roomConfig.require_proof ? 'required' : 'optional'}`
-    ]
-    if (roomMeta.category && roomMeta.category !== 'all') parts.push(roomMeta.category)
-    if (roomMeta.verified_mode && roomMeta.verified_mode !== 'verified') parts.push(roomMeta.verified_mode)
-    if ((roomMeta.top_n || 0) > 0) parts.push(`top ${roomMeta.top_n}`)
-    if (roomMeta.tags && roomMeta.tags.length) parts.push(`${roomMeta.tags.length} tags`)
-    if (roomMeta.no_repeat) parts.push('no repeats')
-    if (roomMeta.is_public) parts.push('public')
-    if (roomMeta.closed) parts.push('closed')
-    if ((roomConfig.current_round || 0) >= (roomConfig.max_rounds || 0) && (roomConfig.max_rounds || 0) > 0) {
-      const w = computeWinner(roomResults)
-      if (w) parts.push(`Winner ${w}`)
-    }
-    gameStatusEl.textContent = parts.join(' • ')
-    resultsWrap.classList.remove('hidden')
-    if (isOwner() && !roomSettingsIsEditing()) {
-      maxRoundsInput.value = String(roomConfig.max_rounds)
-      maxAttemptsInput.value = String(roomConfig.max_attempts)
-      roomListTypeSelect.value = roomMeta.category || 'all'
-      roomVerifiedModeSelect.value = roomMeta.verified_mode || 'verified'
-      roomTopNSelect.value = String(roomMeta.top_n || 0)
-      roomPublicInput.checked = !!roomMeta.is_public
-      requireProofInput.checked = !!roomConfig.require_proof
-      setSelectedTags(roomTagsEl, roomMeta.tags || [], 'roulette-tag-room')
-    }
-    const canSpin = isOwner() || IS_STAFF
-    if (!canSpin) {
-      spinBtn.disabled = true
-      skipBtn.disabled = true
-    }
-  } else {
-    gameStatusEl.textContent = ''
-    resultsWrap.classList.toggle('hidden', localResults.length === 0)
-    if (localResults.length) renderResults(localResults)
-  }
-  if (noRepeatInput) {
-    if (inRoom()) {
-      noRepeatInput.checked = !!roomMeta.no_repeat
-      noRepeatInput.disabled = !isOwner()
-      noRepeatInput.classList.toggle('opacity-60', noRepeatInput.disabled)
-    } else {
-      noRepeatInput.disabled = false
-      noRepeatInput.classList.remove('opacity-60')
-    }
-  }
-  if (resetRouletteBtn) {
-    resetRouletteBtn.disabled = inRoom() && !canMutateRoomPool()
-  }
-  roomSettingsWrap.classList.toggle('hidden', !isOwner())
-  syncReopenBtn()
+function playerName() {
+  return (playerNameInput.value || '').trim();
 }
 
 function escapeHtml(s) {
   return String(s || '')
-    .replaceAll('&','&amp;')
-    .replaceAll('<','&lt;')
-    .replaceAll('>','&gt;')
-    .replaceAll('"','&quot;')
-    .replaceAll("'",'&#39;')
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
-function computeWinner(results) {
-  const rows = Array.isArray(results) ? results : []
-  const agg = new Map()
-  for (const r of rows) {
-    const name = String((r && r.player_name) ? r.player_name : '').trim()
-    if (!name) continue
-    const a = agg.get(name) || { rounds: 0, attempts: 0, bestSum: 0 }
-    const attempts = Number(r.attempts_used)
-    const best = Number(r.best_percent)
-    a.rounds += 1
-    a.attempts += Number.isFinite(attempts) ? attempts : 0
-    a.bestSum += Number.isFinite(best) ? best : 0
-    agg.set(name, a)
-  }
-  let bestName = ''
-  let bestRow = null
-  for (const [name, a] of agg.entries()) {
-    if (!bestRow) {
-      bestName = name
-      bestRow = a
-      continue
-    }
-    if (a.rounds !== bestRow.rounds) {
-      if (a.rounds > bestRow.rounds) { bestName = name; bestRow = a }
-      continue
-    }
-    if (a.attempts !== bestRow.attempts) {
-      if (a.attempts < bestRow.attempts) { bestName = name; bestRow = a }
-      continue
-    }
-    if (a.bestSum !== bestRow.bestSum) {
-      if (a.bestSum > bestRow.bestSum) { bestName = name; bestRow = a }
-      continue
-    }
-  }
-  return bestName
+function displayLevelId(lv) {
+  if (!lv) return '';
+  const gd = String(lv.gd_level_id || '').trim();
+  return gd || String(lv.id || '').trim();
 }
 
-function applySingleSettingsFromStorage() {
-  try {
-    const v = (localStorage.getItem('roulette_single_verified_mode') || '').trim()
-    if (v) currentVerifiedMode = v
-  } catch (e) {}
-  try {
-    const v = parseInt(localStorage.getItem('roulette_single_top_n') || '0', 10)
-    if (Number.isFinite(v)) currentTopN = v
-  } catch (e) {}
-  if (verifiedFilter) verifiedFilter.value = currentVerifiedMode
-  if (topFilter) topFilter.value = String(currentTopN || 0)
-  try {
-    const raw = localStorage.getItem('roulette_single_tags') || '[]'
-    const tags = JSON.parse(raw)
-    setSelectedTags(singleTagsEl, Array.isArray(tags) ? tags : [], 'roulette-tag-single')
-  } catch (e) {}
-  if (noRepeatInput) {
-    try {
-      const raw = localStorage.getItem('roulette_single_no_repeat') || ''
-      noRepeatInput.checked = raw === '1'
-    } catch (e) {}
+function levelLabel(lv) {
+  if (!lv) return '';
+  const id = displayLevelId(lv);
+  return `${id ? `ID ${id} • ` : ''}${lv.name} by ${lv.creator}`;
+}
+
+function renderTagGrid(container, cls) {
+  if (!container) return;
+  container.innerHTML = TAGS.map(t => {
+    const safe = escapeHtml(t);
+    return `<label class="inline-flex items-center gap-2 bg-slate-800 px-2 py-1 rounded">
+      <input type="checkbox" class="${cls} h-4 w-4 accent-purple-600" value="${safe}">
+      <span class="text-xs text-gray-300">${safe}</span>
+    </label>`;
+  }).join('');
+}
+
+function selectedTags(container, cls) {
+  if (!container) return [];
+  return [...container.querySelectorAll(`.${cls}`)].filter(x => x.checked).map(x => x.value);
+}
+
+function setSelectedTags(container, tags, cls) {
+  if (!container) return;
+  const want = new Set((tags || []).map(t => String(t).toLowerCase()));
+  for (const box of container.querySelectorAll(`.${cls}`)) {
+    box.checked = want.has(String(box.value).toLowerCase());
   }
 }
 
-renderTagGrid(roomTagsEl, 'roulette-tag-room')
-renderTagGrid(singleTagsEl, 'roulette-tag-single')
-applySingleSettingsFromStorage()
+renderTagGrid(singleTagsEl, 'roulette-tag-single');
+renderTagGrid(roomTagsEl, 'roulette-tag-room');
+
+function soloQuery(extra = {}) {
+  const qs = new URLSearchParams();
+  qs.set('category', solo.category);
+  qs.set('verified_mode', solo.verified);
+  qs.set('top_min', String(solo.topMin || 0));
+  qs.set('top_max', String(solo.topMax || 0));
+  if (solo.tags.size) qs.set('tags', [...solo.tags].join(','));
+  if (solo.noRepeat) qs.set('no_repeat', '1');
+  for (const [k, v] of Object.entries(extra)) qs.set(k, v);
+  return qs.toString();
+}
+
+function roomQuery(extra = {}) {
+  const qs = new URLSearchParams();
+  qs.set('code', roomCode || '');
+  qs.set('player_id', playerId);
+  qs.set('player_name', playerName());
+  for (const [k, v] of Object.entries(extra)) qs.set(k, v);
+  return qs.toString();
+}
+
+function inRoom() { return !!roomCode; }
+function isOwner() { return !!room && (room.owner_player_id || '') === playerId; }
+function canSpinRoom() {
+  if (!room) return false;
+  // Gun Game: the gun belongs to the room owner only.
+  if (room.game === 'gun') return isOwner() || IS_STAFF;
+  return room.split_spins ? true : (isOwner() || IS_STAFF);
+}
+
+function spinDurationMs() {
+  if (currentSpeed === 'slow') return 6000;
+  if (currentSpeed === 'fast') return 1500;
+  return 3500;
+}
+
+function card(lv) {
+  const d = document.createElement('div');
+  d.className = 'w-64 h-24 flex-none glass-panel rounded flex items-center justify-center px-4';
+  d.textContent = levelLabel(lv);
+  d.dataset.id = lv.id;
+  return d;
+}
+
+function buildTrack() {
+  track.innerHTML = '';
+  items = [];
+  if (!pool.length) { ready = false; return; }
+  for (let r = 0; r < 12; r++) {
+    for (const lv of pool) {
+      const c = card(lv);
+      track.appendChild(c);
+      items.push(c);
+    }
+  }
+  track.style.transform = 'translateX(0px)';
+  track.style.transition = 'none';
+  requestAnimationFrame(() => {
+    if (!items.length) return;
+    itemWidth = {
+      step: items.length > 1 ? (items[1].offsetLeft - items[0].offsetLeft) : items[0].getBoundingClientRect().width,
+      card: items[0].getBoundingClientRect().width,
+    };
+    ready = true;
+    syncControls();
+  });
+}
+
+function animateWheel(level, done) {
+  const fallback = () => { showChosen(level); done(); };
+  if (!level) return fallback();
+  const canAnimate = pool.length >= 2 && !isCollapsed && track.parentElement.clientWidth > 0 && ready;
+  if (!canAnimate) return fallback();
+  const baseIdx = pool.findIndex(lv => String(lv.id) === String(level.id));
+  if (baseIdx < 0) return fallback();
+  track.style.transition = 'none';
+  track.style.transform = 'translateX(0px)';
+  const loops = 6;
+  const finalIdx = baseIdx + loops * pool.length;
+  const center = track.parentElement.clientWidth / 2 - itemWidth.card / 2;
+  const target = Math.round(finalIdx * itemWidth.step - center);
+  const duration = spinDurationMs();
+  isAnimating = true;
+  track.style.transition = `transform ${duration}ms cubic-bezier(0.1, 0.7, 0, 1)`;
+  track.style.transform = `translateX(-${target}px)`;
+  setTimeout(() => {
+    showChosen(level);
+    isAnimating = false;
+    done();
+    if (pendingRebuild) { pendingRebuild = false; buildTrack(); }
+  }, duration);
+}
+
+function showChosen(level) {
+  if (!level) return;
+  chosen = level;
+  chosenEl.textContent = `Chosen: ${levelLabel(level)}`;
+  openLink.href = `/level/${level.id}`;
+  openLink.classList.remove('pointer-events-none', 'opacity-50');
+  const goal = currentGoal(level);
+  goalEl.textContent = goal;
+  skipBtn.disabled = !(inRoom() ? canSpinRoom() : IS_AUTH);
+}
+
+function currentTarget() {
+  if (!room) return 0;
+  return room.split_spins ? myTarget : (room.target_percent || 0);
+}
+
+function currentGoal(level) {
+  if (!room || !level) return '';
+  if (room.mode === 'beat') return 'Goal: beat the level (100%).';
+  const t = currentTarget();
+  return t ? `Goal: reach at least ${t}%.` : '';
+}
+
+function syncControls() {
+  spinBtn.textContent = (room && room.game === 'gun') ? 'Spin the gun' : 'Spin';
+  const loggedIn = IS_AUTH;
+  if (inRoom()) {
+    spinBtn.disabled = !canSpinRoom();
+    skipBtn.disabled = !(canSpinRoom() && chosen);
+  } else {
+    spinBtn.disabled = !loggedIn || !pool.length;
+    skipBtn.disabled = !(loggedIn && chosen);
+  }
+  for (const input of [categoryFilter, verifiedFilter, topMinInput, topMaxInput, speedControl]) {
+    if (input) input.disabled = inRoom();
+  }
+  if (resetRouletteBtn) resetRouletteBtn.disabled = inRoom() && !canSpinRoom();
+}
+
+async function fetchSoloPool() {
+  if (!IS_AUTH) { pool = []; buildTrack(); return; }
+  const res = await fetch(`/api/roulette/pool?${soloQuery()}`);
+  const data = await res.json();
+  pool = data.levels || [];
+  selectedPoolChanged();
+}
+
+function selectedPoolChanged() {
+  if (isAnimating) { pendingRebuild = true; return; }
+  buildTrack();
+}
+
+async function loadRoomState() {
+  if (!inRoom()) return null;
+  const res = await fetch(`/api/roulette/room/state?${roomQuery()}`);
+  const data = await res.json();
+  if (data.error) return data;
+  adoptRoom(data);
+  return data;
+}
+
+function adoptRoom(data) {
+  room = data;
+  roomCode = data.code;
+  if (data.game === 'gun') {
+    myLevel = null;
+    chosen = null;
+    chosenEl.textContent = '';
+    goalEl.textContent = '';
+    poolIds = (data.levels || []).map(lv => String(lv.id)).join(',');
+    pool = data.levels || pool;
+    renderPlayers(data.players || []);
+    renderResults(data.results || []);
+    syncRoomUi();
+    renderGun();
+    syncControls();
+    return;
+  }
+  // Shared rooms put the round's level in last_level; split rooms in my_level.
+  const nextLevel = data.level || data.my_level || (data.split_spins ? null : data.last_level) || null;
+  const prevId = myLevel ? myLevel.id : null;
+  myLevel = nextLevel;
+  myRound = data.my_round || 0;
+  myTarget = data.my_target || 0;
+  const ids = (data.levels || []).map(lv => String(lv.id)).join(',');
+  if (ids !== poolIds) {
+    poolIds = ids;
+    pool = data.levels || [];
+    selectedPoolChanged();
+  }
+  renderPlayers(data.players || []);
+  renderResults(data.results || []);
+  syncRoomUi();
+  if (nextLevel && String(nextLevel.id) !== String(prevId)) {
+    animateWheel(nextLevel, () => promptForResult(nextLevel, myRound, myTarget));
+  } else if (nextLevel) {
+    chosenEl.textContent = `Chosen: ${levelLabel(nextLevel)}`;
+    goalEl.textContent = currentGoal(nextLevel);
+    openLink.href = `/level/${nextLevel.id}`;
+    openLink.classList.remove('pointer-events-none', 'opacity-50');
+  }
+  syncControls();
+}
+
+function promptForResult(level, roundNo, target) {
+  if (!room) return;
+  const key = `${level.id}:${roundNo}:${playerId}`;
+  if (promptedKey === key) return;
+  promptedKey = key;
+  pendingPrompt = { level, roundNo, target };
+  openResultModal(level, roundNo, target);
+}
+
+function renderPlayers(list) {
+  if (!playersEl) return;
+  const players = (list || []).slice(0, 50);
+  if (!players.length) {
+    playersEl.innerHTML = '<span class="text-gray-500 text-sm">No players</span>';
+    return;
+  }
+  const canKick = isOwner() || IS_STAFF;
+  playersEl.innerHTML = players.map(p => {
+    const badge = p.is_owner ? '<span class="text-[10px] text-yellow-300 ml-1">owner</span>' : '';
+    const progress = p.round ? `<span class="text-[10px] text-gray-400 ml-1">r${escapeHtml(p.round)}</span>` : '';
+    const kick = (canKick && p.id && p.id !== playerId && !p.is_owner)
+      ? `<button class="kick-player text-[10px] px-2 py-0.5 rounded bg-red-700/60 text-red-100 hover:bg-red-700" data-kick="${escapeHtml(p.id)}">Kick</button>`
+      : '';
+    return `<div class="inline-flex items-center gap-2 bg-slate-800 border border-slate-700 rounded px-2 py-1">
+      <span class="text-xs text-gray-200">${escapeHtml(p.name)}${badge}${progress}</span>${kick}
+    </div>`;
+  }).join('');
+  for (const btn of playersEl.querySelectorAll('.kick-player')) {
+    btn.addEventListener('click', async () => {
+      if (!inRoom()) return;
+      btn.disabled = true;
+      await fetch('/api/roulette/room/kick', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: roomCode, owner_token: roomToken, player_id: btn.dataset.kick }),
+      });
+      await loadRoomState();
+    });
+  }
+}
+
+function renderGun() {
+  if (!gunWrap) return;
+  const active = inRoom() && room && room.game === 'gun';
+  gunWrap.classList.toggle('hidden', !active);
+  if (!active) return;
+  const r = room.gun || {};
+  const players = room.players || [];
+  const outIds = r.out || [];
+  const alive = players.filter(p => p.id && !outIds.includes(p.id));
+  const total = Math.max(alive.length, 1);
+  const liveTarget = r.shot_player_id || '';
+  rrPlayers.innerHTML = alive.map((p, i) => {
+    const angle = (i / total) * Math.PI * 2 - Math.PI / 2;
+    const left = 50 + 38 * Math.cos(angle);
+    const top = 50 + 38 * Math.sin(angle);
+    const isTarget = p.id === liveTarget;
+    const raw = (r.lives || {})[p.id];
+    const lives = Number(raw === undefined ? (room.lives || 3) : raw);
+    const dots = '<span class="text-red-400">' + '&#9679;'.repeat(Math.max(0, lives)) + '</span>';
+    const avatar = p.avatar
+      ? `<img src="${escapeHtml(p.avatar)}" alt="" class="w-11 h-11 rounded-full mx-auto object-cover ${isTarget ? 'ring-2 ring-red-500' : 'ring-1 ring-slate-600'}">`
+      : `<div class="w-11 h-11 rounded-full mx-auto bg-slate-700 flex items-center justify-center text-sm text-gray-200 ${isTarget ? 'ring-2 ring-red-500' : ''}">${escapeHtml((p.name || '?').slice(0, 1).toUpperCase())}</div>`;
+    return `<div class="absolute -translate-x-1/2 -translate-y-1/2 text-center" style="left:${left}%;top:${top}%;width:84px">
+      ${avatar}
+      <div class="text-[11px] text-white truncate mt-1">${escapeHtml(p.name)}${p.is_owner ? ' <span class="text-yellow-300">owner</span>' : ''}</div>
+      <div class="text-[10px]">${dots}</div>
+    </div>`;
+  }).join('');
+  const idx = alive.findIndex(p => p.id === liveTarget);
+  // The art's barrel points right (0deg); players are laid out from the top (-90deg).
+  const aim = idx >= 0 ? (idx / total) * 360 - 90 : 0;
+  rrGun.style.transform = `translate(-50%,-50%) rotate(${aim}deg)`;
+
+  const isTarget = liveTarget === playerId;
+  const lvl = r.level;
+  const percentMode = room.mode === 'percent';
+  const targetName = (players.find(p => p.id === liveTarget) || {}).name || 'Player';
+  const reporting = isTarget && r.state === 'playing';
+  rrWin.classList.toggle('hidden', !reporting);
+  rrFail.classList.toggle('hidden', !reporting);
+  rrDecline.classList.toggle('hidden', !reporting);
+  rrPercent.classList.toggle('hidden', !(reporting && percentMode));
+  rrWin.textContent = percentMode ? 'Report %' : 'I beat it';
+  rrApprove.classList.toggle('hidden', !(isOwner() && r.state === 'approval'));
+  rrReject.classList.toggle('hidden', !(isOwner() && r.state === 'approval'));
+
+  if (r.winner) {
+    const w = players.find(p => p.id === r.winner);
+    rrStatus.textContent = 'Game over';
+    rrShot.innerHTML = `<span class="text-emerald-300 font-semibold">${escapeHtml(w ? w.name : 'The last survivor')}</span> survived.`;
+  } else if (r.state === 'playing' && lvl) {
+    rrStatus.textContent = `Round ${r.round_no}`;
+    const goal = percentMode ? `reach ${r.target}%` : 'beat the level (100%)';
+    rrShot.innerHTML = `<span class="text-red-300 font-semibold">${escapeHtml(targetName)}</span> must ${escapeHtml(goal)}: ${escapeHtml(levelLabel(lvl))}`;
+  } else if (r.state === 'approval') {
+    rrStatus.textContent = 'Waiting for owner';
+    rrShot.innerHTML = `<span class="text-yellow-300">${escapeHtml(targetName)}</span> says they beat it. Owner: approve or reject.`;
+  } else {
+    rrStatus.textContent = alive.length >= 2 ? 'Owner spins the gun.' : 'Need at least 2 players.';
+    rrShot.textContent = '';
+  }
+  const outNames = players.filter(p => outIds.includes(p.id)).map(p => p.name);
+  rrLog.textContent = outNames.length ? `Out: ${outNames.join(', ')}` : '';
+}
+
+async function gunAction(path, body) {
+  const res = await fetch(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: roomCode, ...body }),
+  });
+  const data = await res.json();
+  if (data.error) {
+    const messages = {
+      not_your_shot: 'You are not the one under the gun.',
+      awaiting_approval: 'Waiting for the owner to approve.',
+      owner_only: 'Only the owner can do that.',
+      nothing_pending: 'Nothing to approve.',
+      not_found: 'This room is gone.',
+    };
+    gameStatusEl.textContent = messages[data.error] || `Failed (${data.error}).`;
+    return;
+  }
+  adoptRoom(data);
+  refreshPublicRooms();
+}
+
+rrWin.addEventListener('click', () => {
+  if (room && room.mode === 'percent') {
+    const v = Number(rrPercent.value);
+    if (!Number.isFinite(v) || v < 0 || v > 100) {
+      gameStatusEl.textContent = 'Enter a percentage from 0 to 100.';
+      return;
+    }
+    gunAction('/api/roulette/room/gun/result', { percentage: v });
+    return;
+  }
+  gunAction('/api/roulette/room/gun/result', { won: true });
+});
+rrFail.addEventListener('click', () => gunAction('/api/roulette/room/gun/result', { won: false }));
+rrDecline.addEventListener('click', () => gunAction('/api/roulette/room/gun/decline', {}));
+rrApprove.addEventListener('click', () => gunAction('/api/roulette/room/gun/approve', { approve: true }));
+rrReject.addEventListener('click', () => gunAction('/api/roulette/room/gun/approve', { approve: false }));
+
+function roomLabel(r) {
+  const parts = [];
+  if ((r.category || 'all') !== 'all') parts.push(r.category);
+  if ((r.verified_mode || 'verified') !== 'verified') parts.push(r.verified_mode);
+  const lo = Number(r.top_min || 0), hi = Number(r.top_max || 0);
+  if (lo && hi) parts.push(`top ${lo}-${hi}`);
+  else if (lo) parts.push(`top ${lo}+`);
+  else if (hi) parts.push(`top 1-${hi}`);
+  if ((r.tags || []).length) parts.push(`${r.tags.length} tags`);
+  parts.push(r.mode === 'percent' ? 'percent mode' : 'beat mode');
+  if (r.game === 'gun') parts.push('gun game');
+  if (r.split_spins) parts.push('own levels');
+  return parts.join(' • ');
+}
+
+async function refreshPublicRooms() {
+  if (!publicRoomsEl) return;
+  try {
+    const res = await fetch('/api/roulette/rooms/public');
+    const data = await res.json();
+    let rooms = data.rooms || [];
+    const mineIdx = inRoom() ? rooms.findIndex(r => (r.code || '') === roomCode) : -1;
+    if (mineIdx > 0) rooms = [rooms[mineIdx], ...rooms.slice(0, mineIdx), ...rooms.slice(mineIdx + 1)];
+    if (!rooms.length) {
+      publicRoomsEl.innerHTML = '<div class="text-gray-500 text-sm">No public rooms right now.</div>';
+      return;
+    }
+    publicRoomsEl.innerHTML = rooms.slice(0, 12).map(r => {
+      const code = escapeHtml(r.code || '');
+      const owner = escapeHtml(r.owner_name || 'Owner');
+      const count = Number(r.players_count || 0);
+      const isMine = inRoom() && (r.code || '') === roomCode;
+      let action = '';
+      if (isMine) {
+        action = '<span class="text-xs text-emerald-300 whitespace-nowrap">your room</span>';
+      } else if (!IS_AUTH) {
+        action = '<span class="text-xs text-gray-500 whitespace-nowrap">log in to join</span>';
+      } else if (!inRoom()) {
+        action = `<button class="join-public bg-indigo-600 hover:bg-indigo-700 text-white text-xs px-3 py-1 rounded" data-code="${code}">Join</button>`;
+      }
+      return `<div class="bg-slate-800/30 rounded px-3 py-2 flex items-center justify-between gap-3${isMine ? ' border border-emerald-700/50' : ''}">
+        <div>
+          <div class="text-white font-semibold">${code} <span class="text-gray-400 font-normal">by ${owner}</span></div>
+          <div class="text-xs text-gray-400">${count} player${count === 1 ? '' : 's'} • ${escapeHtml(roomLabel(r))}</div>
+        </div>
+        ${action}
+      </div>`;
+    }).join('');
+    for (const btn of publicRoomsEl.querySelectorAll('.join-public')) {
+      btn.addEventListener('click', () => joinRoom(btn.dataset.code));
+    }
+  } catch (e) {}
+}
+
+function setRoomUi(active) {
+  roomLeaveBtn.disabled = !active;
+  roomSettingsWrap.classList.toggle('hidden', !(active && isOwner()));
+  if (gunWrap) gunWrap.classList.toggle('hidden', !(active && room && room.game === 'gun'));
+  singleSettingsWrap.classList.toggle('hidden', !!active);
+  playersWrap.classList.toggle('hidden', !active);
+  // Keep the public list visible inside a room too, so the owner can confirm
+  // their room is listed (their own row is marked instead of offering Join).
+  publicRoomsWrap.classList.remove('hidden');
+  if (gunWrap) gunWrap.classList.toggle('hidden', !(active && room && room.game === 'gun'));
+  resultsWrap.classList.toggle('hidden', !active);
+  roomStatusEl.textContent = active ? `Room: ${roomCode}` : 'Single-player';
+  if (!active) gameStatusEl.textContent = '';
+  for (const input of [categoryFilter, verifiedFilter, topMinInput, topMaxInput]) {
+    if (input) input.disabled = !!active;
+  }
+  syncControls();
+}
+
+function syncRoomUi() {
+  if (!room) return;
+  const parts = [];
+  if (room.split_spins) {
+    parts.push(`Round ${myRound}/${room.max_rounds} (your own level)`);
+  } else {
+    parts.push(`Round ${room.current_round}/${room.max_rounds}`);
+  }
+  parts.push(room.mode === 'percent'
+    ? (currentTarget() ? `target ${currentTarget()}%` : 'percentage mode')
+    : 'beat mode');
+  parts.push(`max attempts ${room.max_attempts}`);
+  parts.push(`proof ${room.require_proof ? 'required' : 'optional'}`);
+  if (room.no_repeat) parts.push('no repeats');
+  if (room.is_public) parts.push('public');
+  if (room.closed) parts.push('closed');
+  gameStatusEl.textContent = parts.join(' • ');
+  if (isOwner()) {
+    if (!settingsDirty) {
+      roomListTypeSelect.value = room.category || 'all';
+      roomVerifiedModeSelect.value = room.verified_mode || 'verified';
+      roomTopMinInput.value = room.top_min || '';
+      roomTopMaxInput.value = room.top_max || '';
+      roomModeSelect.value = room.mode || 'beat';
+      roomGameSelect.value = room.game || 'classic';
+      roomLivesInput.value = room.lives || 3;
+      roomApproveInput.checked = room.approve !== false;
+      maxRoundsInput.value = room.max_rounds;
+      maxAttemptsInput.value = room.max_attempts;
+      roomPublicInput.checked = !!room.is_public;
+      requireProofInput.checked = !!room.require_proof;
+      splitSpinsInput.checked = !!room.split_spins;
+      setSelectedTags(roomTagsEl, room.tags || [], 'roulette-tag-room');
+    }
+    // Use the select's value, not the saved room mode: while the owner is still
+    // editing (not saved yet) the poll must not hide the fields they just opened.
+    percentWrap.classList.toggle('hidden', (roomModeSelect.value || 'beat') !== 'percent');
+  }
+  noRepeatInput.checked = !!room.no_repeat;
+  noRepeatInput.disabled = !isOwner();
+  roomSettingsWrap.classList.toggle('hidden', !isOwner());
+  syncReopen();
+}
+
+function syncReopen() {
+  const show = !!room && !!pendingPrompt && modal.classList.contains('hidden');
+  reopenResultBtn.classList.toggle('hidden', !show);
+}
 
 function renderResults(list) {
-  const items = (list || []).slice().reverse().slice(0, 50)
-  if (!items.length) {
-    resultsEl.innerHTML = '<div class="text-sm text-gray-500">No results yet.</div>'
-    return
+  const rows = (list || []).slice().reverse().slice(0, 50);
+  if (!rows.length) {
+    resultsEl.innerHTML = '<div class="text-sm text-gray-500">No results yet.</div>';
+    winnerEl.textContent = '';
+    return;
   }
-  resultsEl.innerHTML = items.map(r => {
-    const lv = r.level || {}
-    const proof = r.proof_url ? `<a class="text-blue-400 hover:underline text-xs" target="_blank" href="${escapeHtml(r.proof_url)}">Proof</a>` : ''
-    const id = String(lv.gd_level_id || '').trim() || String(lv.id || '').trim()
+  resultsEl.innerHTML = rows.map(r => {
+    const lv = r.level || {};
+    const proof = r.proof_url ? `<a class="text-blue-400 hover:underline text-xs" target="_blank" href="${escapeHtml(r.proof_url)}">Proof</a>` : '';
+    const passed = r.passed ? '<span class="text-[10px] text-emerald-300">passed</span>' : '<span class="text-[10px] text-red-300">failed</span>';
+    const target = r.mode === 'percent' ? `Target ${escapeHtml(r.target)}%` : 'Target 100%';
     return `<div class="bg-slate-800/30 rounded px-3 py-2 flex items-center justify-between gap-3">
       <div>
-        <div class="text-sm text-white font-semibold">${escapeHtml(r.player_name || 'Player')} • Round ${escapeHtml(r.round_no)}</div>
-        <div class="text-xs text-gray-400">${id ? `ID ${escapeHtml(id)} • ` : ''}${escapeHtml(lv.name)} — ${escapeHtml(lv.creator)}</div>
-        <div class="text-xs text-gray-400">First try ${escapeHtml(r.first_try_percent)}% • Best ${escapeHtml(r.best_percent)}% • Attempts ${escapeHtml(r.attempts_used)}</div>
+        <div class="text-sm text-white font-semibold">${escapeHtml(r.player_name || 'Player')} • Round ${escapeHtml(r.round_no)} ${passed}</div>
+        <div class="text-xs text-gray-400">${escapeHtml(levelLabel(lv))}</div>
+        <div class="text-xs text-gray-400">${target} • First try ${escapeHtml(r.first_try_percent)}% • Best ${escapeHtml(r.best_percent)}% • Attempts ${escapeHtml(r.attempts_used)}</div>
       </div>
       <div class="flex items-center gap-2">${proof}</div>
-    </div>`
-  }).join('')
+    </div>`;
+  }).join('');
+  winnerEl.textContent = winnerText(list);
 }
 
-function openResultModal(level, roundNo, requireProof, maxAttempts) {
-  pendingResultLevel = level
-  pendingRoundNo = roundNo
-  lastResultPrompt = { level, roundNo, requireProof, maxAttempts }
-  modalLevel.textContent = `${displayLevelId(level) ? `ID ${displayLevelId(level)} • ` : ''}${level.name} — ${level.creator} • Round ${roundNo}`
-  firstTryInput.value = ''
-  bestTryInput.value = ''
-  attemptsUsedInput.value = '1'
-  attemptsUsedInput.max = String(maxAttempts || 10)
-  proofFileInput.value = ''
-  proofFileInput.required = !!requireProof
-  proofNote.textContent = requireProof ? 'Screenshot proof is required by the room owner.' : 'Screenshot proof is optional.'
-  modal.classList.remove('hidden')
-  modal.classList.add('flex')
-  syncReopenBtn()
+function winnerText(list) {
+  const rows = Array.isArray(list) ? list : [];
+  if (!rows.length) return '';
+  if (room && (room.split_spins ? myRound : room.current_round) < room.max_rounds) return '';
+  const agg = new Map();
+  for (const r of rows) {
+    const name = String(r.player_name || '').trim();
+    if (!name) continue;
+    const a = agg.get(name) || { rounds: 0, attempts: 0, passes: 0, best: 0 };
+    a.rounds += 1;
+    a.attempts += Number(r.attempts_used) || 0;
+    a.best += Number(r.best_percent) || 0;
+    if (r.passed) a.passes += 1;
+    agg.set(name, a);
+  }
+  let bestName = '', best = null;
+  for (const [name, a] of agg) {
+    if (!best) { best = a; bestName = name; continue; }
+    if (a.passes !== best.passes) { if (a.passes > best.passes) { best = a; bestName = name; } continue; }
+    if (a.rounds !== best.rounds) { if (a.rounds > best.rounds) { best = a; bestName = name; } continue; }
+    if (a.attempts !== best.attempts) { if (a.attempts < best.attempts) { best = a; bestName = name; } continue; }
+    if (a.best > best.best) { best = a; bestName = name; }
+  }
+  return bestName ? `Winner: ${bestName}` : '';
+}
+
+function openResultModal(level, roundNo, target) {
+  pendingPrompt = { level, roundNo, target };
+  modalLevel.textContent = `${levelLabel(level)} • Round ${roundNo}`;
+  modalGoal.textContent = room && room.mode === 'percent'
+    ? `Reach at least ${target}% to pass.`
+    : 'Beat the level (100%) to pass.';
+  firstTryInput.value = '';
+  bestTryInput.value = '';
+  attemptsUsedInput.value = '1';
+  attemptsUsedInput.max = String((room && room.max_attempts) || 10);
+  proofFileInput.value = '';
+  proofNote.textContent = (room && room.require_proof)
+    ? 'Screenshot proof is required by the room owner.'
+    : 'Screenshot proof is optional.';
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  syncReopen();
 }
 
 function closeResultModal() {
-  modal.classList.add('hidden')
-  modal.classList.remove('flex')
-  pendingResultLevel = null
-  pendingRoundNo = 0
-  syncReopenBtn()
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  syncReopen();
 }
 
-modalBackdrop.addEventListener('click', closeResultModal)
-cancelResultBtn.addEventListener('click', closeResultModal)
-if (reopenResultBtn) {
-  reopenResultBtn.addEventListener('click', () => {
-    if (!inRoom() || !lastResultPrompt) return
-    openResultModal(lastResultPrompt.level, lastResultPrompt.roundNo, lastResultPrompt.requireProof, lastResultPrompt.maxAttempts)
-  })
+modalBackdrop.addEventListener('click', closeResultModal);
+cancelResultBtn.addEventListener('click', closeResultModal);
+reopenResultBtn.addEventListener('click', () => {
+  if (!pendingPrompt) return;
+  openResultModal(pendingPrompt.level, pendingPrompt.roundNo, pendingPrompt.target);
+});
+
+function leaveLocalRoom() {
+  room = null;
+  roomCode = null;
+  roomToken = '';
+  myLevel = null;
+  myRound = 0;
+  myTarget = 0;
+  chosen = null;
+  pendingPrompt = null;
+  promptedKey = '';
+  chosenEl.textContent = '';
+  goalEl.textContent = '';
+  openLink.href = '#';
+  openLink.classList.add('pointer-events-none', 'opacity-50');
+  skipBtn.disabled = true;
+  resultsEl.innerHTML = '';
+  winnerEl.textContent = '';
+  setRoomUi(false);
+  try { sessionStorage.removeItem('roulette_room'); } catch (e) {}
+  fetchSoloPool();
+  refreshPublicRooms();
+}
+
+async function leaveRoom() {
+  const code = roomCode;
+  if (code) {
+    try {
+      await fetch('/api/roulette/room/leave', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, player_id: playerId }),
+      });
+    } catch (e) {}
+  }
+  leaveLocalRoom();
+}
+
+async function createRoom() {
+  spinBtn.disabled = true;
+  const res = await fetch('/api/roulette/room/create', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      category: solo.category,
+      verified_mode: solo.verified,
+      top_min: solo.topMin,
+      top_max: solo.topMax,
+      tags: [...solo.tags],
+      player_id: playerId,
+      player_name: playerName(),
+    }),
+  });
+  const data = await res.json();
+  if (data.error) {
+    gameStatusEl.textContent = data.error === 'room_limit' ? 'You already own a room. Leave it first.' : `Could not create room (${data.error}).`;
+    syncControls();
+    return;
+  }
+  roomToken = data.owner_token || '';
+  if (roomToken) localStorage.setItem(`roulette_owner_token:${data.code}`, roomToken);
+  try { sessionStorage.setItem('roulette_room', data.code); } catch (e) {}
+  roomCode = data.code;
+  roomCodeInput.value = data.code;
+  settingsDirty = false;
+  promptedKey = '';
+  poolIds = '';
+  myLevel = null;
+  setRoomUi(true);
+  adoptRoom(data);
+  refreshPublicRooms();
+}
+
+async function joinRoom(codeRaw) {
+  const code = String(codeRaw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (!code) return;
+  roomCodeInput.value = code;
+  const res = await fetch('/api/roulette/room/join', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, player_id: playerId, player_name: playerName() }),
+  });
+  const data = await res.json();
+  if (data.error) {
+    gameStatusEl.textContent = data.error === 'kicked' ? 'You were kicked from that room.'
+      : data.error === 'not_found' ? 'No room with that code.'
+      : data.error === 'closed' ? 'That room is closed.' : `Could not join (${data.error}).`;
+    try { sessionStorage.removeItem('roulette_room'); } catch (e) {}
+    return;
+  }
+  roomToken = localStorage.getItem(`roulette_owner_token:${data.code}`) || data.owner_token || '';
+  try { sessionStorage.setItem('roulette_room', data.code); } catch (e) {}
+  roomCode = data.code;
+  settingsDirty = false;
+  promptedKey = '';
+  poolIds = '';
+  myLevel = null;
+  setRoomUi(true);
+  adoptRoom(data);
+  refreshPublicRooms();
 }
 
 async function spin() {
-  if (!ready) await fetchPool()
-  spinBtn.disabled = true
-  skipBtn.disabled = true
-  openLink.classList.add('pointer-events-none')
-  openLink.classList.add('opacity-50')
-  chosenEl.textContent = ''
+  if (!IS_AUTH) { gameStatusEl.textContent = 'Log in to spin.'; return; }
+  if (!ready && !inRoom()) await fetchSoloPool();
+  spinBtn.disabled = true;
+  skipBtn.disabled = true;
+  chosenEl.textContent = '';
+  goalEl.textContent = '';
 
-  let spinUrl = '/api/roulette/spin'
-  if (inRoom()) {
-    const name = (playerNameInput.value || '').trim()
-    spinUrl = `/api/roulette/room/spin?code=${encodeURIComponent(roomCode)}&player_id=${encodeURIComponent(playerId)}&player_name=${encodeURIComponent(name)}`
-  } else {
-    const tags = selectedTags(singleTagsEl, 'roulette-tag-single')
-    const qs = new URLSearchParams()
-    qs.set('category', currentCategory)
-    qs.set('verified_mode', currentVerifiedMode)
-    qs.set('top_n', String(currentTopN || 0))
-    if (tags.length) qs.set('tags', tags.join(','))
-    if (noRepeatEnabled()) qs.set('no_repeat', '1')
-    spinUrl += `?${qs.toString()}`
+  if (inRoom() && room && room.game === 'gun') {
+    const res = await fetch(`/api/roulette/room/spin?${roomQuery()}`, { method: 'POST' });
+    const data = await res.json();
+    if (data.error) {
+      const messages = {
+        finished: 'This game is over. Reset to play again.',
+        need_players: 'Gun Game needs at least 2 players.',
+        shot_in_progress: 'Someone is already under the gun.',
+        owner_only: 'Only the room owner spins the gun.',
+        empty_pool: 'Pool empty. Reset the roulette.',
+        not_in_room: 'You are not in this room any more.',
+        kicked: 'You were kicked from the room.',
+      };
+      gameStatusEl.textContent = messages[data.error] || `Spin failed (${data.error}).`;
+      syncControls();
+      return;
+    }
+    adoptRoom(data);
+    return;
   }
 
-  const res = await fetch(spinUrl, { method: 'POST' })
-  const data = await res.json()
+  if (inRoom()) {
+    const res = await fetch(`/api/roulette/room/spin?${roomQuery()}`, { method: 'POST' });
+    const data = await res.json();
+    if (data.error) {
+      const messages = {
+        finished: 'All rounds are done. Reset the room to play again.',
+        empty_pool: 'Pool empty. Reset the roulette.',
+        owner_only: 'Only the room owner spins in this mode.',
+        not_in_room: 'You are not in this room any more.',
+        kicked: 'You were kicked from the room.',
+      };
+      gameStatusEl.textContent = messages[data.error] || `Spin failed (${data.error}).`;
+      if (data.error === 'not_in_room' || data.error === 'kicked') leaveLocalRoom();
+      syncControls();
+      return;
+    }
+    room = data;
+    myLevel = data.my_level || data.level;
+    myRound = data.my_round || data.round || 0;
+    myTarget = data.my_target || data.target || 0;
+    pool = data.levels || pool;
+    promptedKey = '';
+    animateWheel(myLevel, () => promptForResult(myLevel, myRound, myTarget));
+    syncRoomUi();
+    renderPlayers(data.players || []);
+    renderResults(data.results || []);
+    return;
+  }
+
+  const res = await fetch(`/api/roulette/spin?${soloQuery()}`, { method: 'POST' });
+  const data = await res.json();
   if (data.error) {
-    if (data.error === 'finished') {
-      await fetchPool()
-      const winner = computeWinner(roomResults)
-      chosenEl.textContent = `Finished: ${roomConfig.current_round}/${roomConfig.max_rounds} rounds.${winner ? ` Winner: ${winner}` : ''}`
-      spinBtn.disabled = true
-      return
-    }
-    if (data.error === 'empty_pool') {
-      await fetchPool()
-      chosenEl.textContent = 'Pool empty — click Reset roulette.'
-      spinBtn.disabled = true
-      skipBtn.disabled = true
-      return
-    }
-    await fetchPool()
-    spinBtn.disabled = false
-    return
+    gameStatusEl.textContent = data.error === 'empty_pool' ? 'Pool empty. Reset the roulette.' : `Spin failed (${data.error}).`;
+    await fetchSoloPool();
+    return;
   }
-  chosen = data.level
-  if (inRoom()) {
-    roomConfig.current_round = data.current_round || roomConfig.current_round
-    roomConfig.max_rounds = data.max_rounds || roomConfig.max_rounds
-    roomConfig.max_attempts = data.max_attempts || roomConfig.max_attempts
-    roomConfig.require_proof = !!data.require_proof
-    syncRoomUi()
-  }
-
-  openLink.href = `/level/${chosen.id}`
-  openLink.classList.remove('pointer-events-none')
-  openLink.classList.remove('opacity-50')
-  skipBtn.disabled = inRoom() ? !(isOwner() || IS_STAFF) : false
-
-  const showChosen = () => {
-    chosenEl.textContent = `Chosen: ID ${displayLevelId(chosen)} • ${chosen.name} — ${chosen.creator}`
-    if (inRoom()) {
-      lastPrompt = { levelId: chosen.id, roundNo: roomConfig.current_round || 0 }
-      openResultModal(chosen, roomConfig.current_round, roomConfig.require_proof, roomConfig.max_attempts)
+  const level = data.level;
+  animateWheel(level, async () => {
+    if (solo.noRepeat) {
+      await fetch(`/api/roulette/skip?${soloQuery({ no_refill: '1' })}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ level_id: level.id }),
+      });
+      await fetchSoloPool();
     }
-  }
-
-  const afterChosen = async () => {
-    if (noRepeatEnabled() && chosen) {
-      if (!inRoom()) {
-        const tags = selectedTags(singleTagsEl, 'roulette-tag-single')
-        const qs = new URLSearchParams()
-        qs.set('category', currentCategory)
-        qs.set('verified_mode', currentVerifiedMode)
-        qs.set('top_n', String(currentTopN || 0))
-        if (tags.length) qs.set('tags', tags.join(','))
-        qs.set('no_refill', '1')
-        const url = `/api/roulette/skip?${qs.toString()}`
-        await fetch(url, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ level_id: chosen.id })
-        })
-        await fetchPool()
-      } else if (canMutateRoomPool()) {
-        const name = (playerNameInput.value || '').trim()
-        const url = `/api/roulette/room/skip?code=${encodeURIComponent(roomCode)}&player_id=${encodeURIComponent(playerId)}&player_name=${encodeURIComponent(name)}&no_refill=1&keep_round=1`
-        await fetch(url, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ level_id: chosen.id })
-        })
-        await fetchPool()
-      }
-    }
-    if (!inRoom() || isOwner() || IS_STAFF) spinBtn.disabled = false
-  }
-
-  const canAnimate = !(pool.length < 2 || isCollapsed || track.parentElement.clientWidth === 0)
-  if (!canAnimate) {
-    showChosen()
-    afterChosen()
-    return
-  }
-
-  track.style.transition = 'none'
-  track.style.transform = 'translateX(0px)'
-  await new Promise(r => setTimeout(r, 50))
-
-  const baseIdx = pool.findIndex(lv => lv.id === chosen.id)
-  const loops = 6
-  const finalIdx = Math.max(0, baseIdx) + loops * pool.length
-  const center = track.parentElement.clientWidth / 2 - itemWidth.card / 2
-  const target = Math.round(finalIdx * itemWidth.step - center)
-  const duration = spinDurationMs()
-  isAnimatingSpin = true
-  track.style.transition = `transform ${duration}ms cubic-bezier(0.1, 0.7, 0, 1)`
-  track.style.transform = `translateX(-${target}px)`
-  setTimeout(() => {
-    showChosen()
-    afterChosen()
-    isAnimatingSpin = false
-    if (pendingTrackRebuild) {
-      pendingTrackRebuild = false
-      buildTrack()
-    }
-  }, duration)
+    syncControls();
+  });
 }
 
 async function skip() {
-  if (!chosen) return
-  skipBtn.disabled = true
-  let url = '/api/roulette/skip'
+  if (!chosen) return;
+  skipBtn.disabled = true;
   if (inRoom()) {
-    const name = (playerNameInput.value || '').trim()
-    const noRefill = noRepeatEnabled() ? '&no_refill=1' : ''
-    url = `/api/roulette/room/skip?code=${encodeURIComponent(roomCode)}&player_id=${encodeURIComponent(playerId)}&player_name=${encodeURIComponent(name)}${noRefill}`
-  } else {
-    const tags = selectedTags(singleTagsEl, 'roulette-tag-single')
-    const qs = new URLSearchParams()
-    qs.set('category', currentCategory)
-    qs.set('verified_mode', currentVerifiedMode)
-    qs.set('top_n', String(currentTopN || 0))
-    if (tags.length) qs.set('tags', tags.join(','))
-    if (noRepeatEnabled()) qs.set('no_refill', '1')
-    url = `/api/roulette/skip?${qs.toString()}`
-  }
-  await fetch(url, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ level_id: chosen.id })
-  })
-  await fetchPool()
-  spin()
-}
-
-speedControl.addEventListener('change', (e) => { currentSpeed = e.target.value })
-categoryFilter.addEventListener('change', async (e) => { currentCategory = e.target.value; await fetchPool() })
-verifiedFilter.addEventListener('change', async (e) => {
-  currentVerifiedMode = e.target.value
-  try { localStorage.setItem('roulette_single_verified_mode', currentVerifiedMode) } catch (err) {}
-  await fetchPool()
-})
-topFilter.addEventListener('change', async (e) => {
-  currentTopN = parseInt(e.target.value || '0', 10) || 0
-  try { localStorage.setItem('roulette_single_top_n', String(currentTopN)) } catch (err) {}
-  await fetchPool()
-})
-if (singleTagsEl) {
-  singleTagsEl.addEventListener('change', async () => {
-    const tags = selectedTags(singleTagsEl, 'roulette-tag-single')
-    try { localStorage.setItem('roulette_single_tags', JSON.stringify(tags)) } catch (err) {}
-    await fetchPool()
-  })
-}
-if (noRepeatInput) {
-  noRepeatInput.addEventListener('change', async () => {
-    if (inRoom()) {
-      if (!isOwner()) {
-        noRepeatInput.checked = !!roomMeta.no_repeat
-        return
-      }
-      const token = ownerTokenFor(roomCode)
-      try {
-        const res = await fetch('/api/roulette/room/config', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ code: roomCode, owner_token: token, no_repeat: !!noRepeatInput.checked })
-        })
-        const data = await res.json()
-        if (!data.error) {
-          roomMeta.no_repeat = !!data.no_repeat
-          syncRoomUi()
-        }
-      } catch (e) {}
+    const res = await fetch(`/api/roulette/room/skip?${roomQuery({ no_refill: room.no_repeat ? '1' : '0' })}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ level_id: chosen.id }),
+    });
+    const data = await res.json();
+    if (!data.error) {
+      adoptRoom(data);
+      myLevel = null;
+      chosen = null;
+      chosenEl.textContent = '';
+      goalEl.textContent = '';
+      promptedKey = '';
+      await spin();
     } else {
-      try { localStorage.setItem('roulette_single_no_repeat', noRepeatInput.checked ? '1' : '0') } catch (err) {}
+      syncControls();
     }
-  })
-}
-if (resetRouletteBtn) {
-  resetRouletteBtn.addEventListener('click', async () => {
-    if (inRoom() && !canMutateRoomPool()) return
-    resetRouletteBtn.disabled = true
-    try {
-      if (inRoom()) {
-        const name = (playerNameInput.value || '').trim()
-        const url = `/api/roulette/room/reset?code=${encodeURIComponent(roomCode)}&player_id=${encodeURIComponent(playerId)}&player_name=${encodeURIComponent(name)}`
-        await fetch(url, { method: 'POST' })
-      } else {
-        await fetch('/api/roulette/reset', { method: 'POST' })
-      }
-      await fetchPool()
-    } catch (e) {}
-    resetRouletteBtn.disabled = false
-    syncRoomUi()
-  })
-}
-collapseBtn.addEventListener('click', () => {
-  isCollapsed = !isCollapsed
-  const trackContainer = track.parentElement
-  trackContainer.style.display = isCollapsed ? 'none' : 'block'
-  collapseBtn.textContent = isCollapsed ? 'Expand' : 'Collapse'
-})
-
-spinBtn.addEventListener('click', spin)
-skipBtn.addEventListener('click', skip)
-
-roomCreateBtn.addEventListener('click', async () => {
-  spinBtn.disabled = true
-  const name = (playerNameInput.value || '').trim()
-  const tags = selectedTags(singleTagsEl, 'roulette-tag-single')
-  const res = await fetch('/api/roulette/room/create', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ category: currentCategory, verified_mode: currentVerifiedMode, top_n: currentTopN || 0, tags, player_id: playerId, player_name: name })
-  })
-  const data = await res.json()
-  if (data.error) {
-    spinBtn.disabled = false
-    return
+    return;
   }
-  setRoomUi(data.code, data.category)
-  if (data.owner_token) {
-    localStorage.setItem(`roulette_owner_token:${data.code}`, data.owner_token)
-  }
-  pool = data.levels || []
-  roomConfig = { max_rounds: data.max_rounds || 15, max_attempts: data.max_attempts || 10, current_round: data.current_round || 0, require_proof: !!data.require_proof }
-  roomMeta = { category: data.category || 'all', verified_mode: data.verified_mode || 'verified', tags: data.tags || [], top_n: data.top_n || 0, is_public: !!data.is_public, closed: !!data.closed, players: data.players || [] }
-  roomMeta.no_repeat = !!data.no_repeat
-  roomResults = data.results || []
-  syncRoomUi()
-  renderResults(roomResults)
-  renderPlayers(roomMeta.players)
-  buildTrack()
-  chosen = null
-  chosenEl.textContent = ''
-})
-
-roomJoinBtn.addEventListener('click', async () => {
-  const code = (roomCodeInput.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)
-  roomCodeInput.value = code
-  if (!code) return
-  spinBtn.disabled = true
-  const name = (playerNameInput.value || '').trim()
-  const res = await fetch('/api/roulette/room/join', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ code, player_id: playerId, player_name: name })
-  })
-  const data = await res.json()
-  if (data.error) {
-    spinBtn.disabled = false
-    return
-  }
-  setRoomUi(data.code, data.category)
-  pool = data.levels || []
-  roomConfig = { max_rounds: data.max_rounds || 15, max_attempts: data.max_attempts || 10, current_round: data.current_round || 0, require_proof: !!data.require_proof }
-  roomMeta = { category: data.category || 'all', verified_mode: data.verified_mode || 'verified', tags: data.tags || [], top_n: data.top_n || 0, is_public: !!data.is_public, closed: !!data.closed, players: data.players || [] }
-  roomMeta.no_repeat = !!data.no_repeat
-  roomResults = data.results || []
-  syncRoomUi()
-  renderResults(roomResults)
-  renderPlayers(roomMeta.players)
-  buildTrack()
-  if (data.last_level) {
-    chosen = data.last_level
-    chosenEl.textContent = `Chosen: ID ${displayLevelId(chosen)} • ${chosen.name} — ${chosen.creator}`
-    openLink.href = `/level/${chosen.id}`
-    openLink.classList.remove('pointer-events-none')
-    openLink.classList.remove('opacity-50')
-    skipBtn.disabled = !(isOwner() || IS_STAFF)
-  } else {
-    chosen = null
-    chosenEl.textContent = ''
-  }
-})
-
-roomLeaveBtn.addEventListener('click', async () => {
-  const leavingCode = roomCode
-  setRoomUi(null)
-  chosen = null
-  chosenEl.textContent = ''
-  lastResultPrompt = null
-  openLink.href = '#'
-  openLink.classList.add('pointer-events-none')
-  openLink.classList.add('opacity-50')
-  skipBtn.disabled = true
-  roomResults = []
-  roomConfig = { max_rounds: 15, max_attempts: 10, current_round: 0, require_proof: false }
-  roomMeta = { category: 'all', verified_mode: 'verified', tags: [], top_n: 0, is_public: false, closed: false, players: [] }
-  roomMeta.no_repeat = false
-  syncRoomUi()
-  if (leavingCode) {
-    try {
-      await fetch('/api/roulette/room/leave', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ code: leavingCode, player_id: playerId })
-      })
-    } catch (e) {}
-  }
-  await fetchPool()
-})
-
-for (const el of [maxRoundsInput, maxAttemptsInput, roomListTypeSelect, roomVerifiedModeSelect, roomTopNSelect, roomPublicInput, requireProofInput]) {
-  if (!el) continue
-  el.addEventListener('input', markRoomSettingsEditing)
-  el.addEventListener('change', markRoomSettingsEditing)
-  el.addEventListener('focus', markRoomSettingsEditing)
-}
-if (roomTagsEl) {
-  roomTagsEl.addEventListener('click', markRoomSettingsEditing)
+  const qs = soloQuery({ no_refill: solo.noRepeat ? '1' : '0' });
+  await fetch(`/api/roulette/skip?${qs}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ level_id: chosen.id }),
+  });
+  await fetchSoloPool();
+  await spin();
 }
 
-saveRoomSettingsBtn.addEventListener('click', async () => {
-  if (!isOwner()) return
-  const token = ownerTokenFor(roomCode)
-  const maxRounds = Number(maxRoundsInput.value || 15)
-  const maxAttempts = Number(maxAttemptsInput.value || 10)
-  const requireProof = !!requireProofInput.checked
-  const noRepeat = !!(noRepeatInput && noRepeatInput.checked)
-  const listType = roomListTypeSelect.value || 'all'
-  const verifiedMode = roomVerifiedModeSelect.value || 'verified'
-  const topN = parseInt(roomTopNSelect.value || '0', 10) || 0
-  const isPublic = !!roomPublicInput.checked
-  const tags = selectedTags(roomTagsEl, 'roulette-tag-room')
+async function saveRoomSettings() {
+  if (!isOwner()) return;
+  saveRoomSettingsBtn.disabled = true;
   const res = await fetch('/api/roulette/room/config', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       code: roomCode,
-      owner_token: token,
-      max_rounds: maxRounds,
-      max_attempts: maxAttempts,
-      require_proof: requireProof,
-      no_repeat: noRepeat,
-      category: listType,
-      verified_mode: verifiedMode,
-      top_n: topN,
-      is_public: isPublic,
-      tags
-    })
-  })
-  const data = await res.json()
-  if (data.error) return
-  roomSettingsDirty = false
-  roomConfig.max_rounds = (typeof data.max_rounds === 'number') ? data.max_rounds : roomConfig.max_rounds
-  roomConfig.max_attempts = (typeof data.max_attempts === 'number') ? data.max_attempts : roomConfig.max_attempts
-  roomConfig.current_round = (typeof data.current_round === 'number') ? data.current_round : roomConfig.current_round
-  roomConfig.require_proof = !!data.require_proof
-  roomMeta.no_repeat = !!data.no_repeat
-  roomMeta.category = data.category || roomMeta.category
-  roomMeta.verified_mode = data.verified_mode || roomMeta.verified_mode
-  roomMeta.tags = Array.isArray(data.tags) ? data.tags : roomMeta.tags
-  roomMeta.top_n = (typeof data.top_n === 'number') ? data.top_n : roomMeta.top_n
-  roomMeta.is_public = !!data.is_public
-  roomMeta.closed = !!data.closed
-  syncRoomUi()
-  await fetchPool()
-})
-
-if (closeRoomBtn) {
-  closeRoomBtn.addEventListener('click', async () => {
-    if (!isOwner()) return
-    const token = ownerTokenFor(roomCode)
-    closeRoomBtn.disabled = true
-    try {
-      const res = await fetch('/api/roulette/room/close', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ code: roomCode, owner_token: token })
-      })
-      const data = await res.json()
-      if (data && !data.error) {
-        roomMeta.closed = !!data.closed
-        roomMeta.is_public = !!data.is_public
-        syncRoomUi()
-      }
-    } catch (e) {}
-    closeRoomBtn.disabled = false
-  })
+      owner_token: roomToken,
+      category: roomListTypeSelect.value,
+      verified_mode: roomVerifiedModeSelect.value,
+      top_min: Number(roomTopMinInput.value || 0),
+      top_max: Number(roomTopMaxInput.value || 0),
+      mode: roomModeSelect.value,
+      game: roomGameSelect.value,
+      lives: Number(roomLivesInput.value || 3),
+      approve: roomApproveInput.checked,
+      max_rounds: Number(maxRoundsInput.value || 15),
+      max_attempts: Number(maxAttemptsInput.value || 10),
+      require_proof: requireProofInput.checked,
+      split_spins: splitSpinsInput.checked,
+      is_public: roomPublicInput.checked,
+      no_repeat: noRepeatInput.checked,
+      tags: selectedTags(roomTagsEl, 'roulette-tag-room'),
+    }),
+  });
+  const data = await res.json();
+  saveRoomSettingsBtn.disabled = false;
+  if (data.error) {
+    gameStatusEl.textContent = `Could not save (${data.error}).`;
+    return;
+  }
+  settingsDirty = false;
+  promptedKey = '';
+  myLevel = data.my_level || null;
+  adoptRoom(data);
+  await loadRoomState();
+  refreshPublicRooms();
 }
 
+roomCreateBtn.addEventListener('click', createRoom);
+roomJoinBtn.addEventListener('click', () => joinRoom(roomCodeInput.value));
+roomLeaveBtn.addEventListener('click', leaveRoom);
+spinBtn.addEventListener('click', spin);
+skipBtn.addEventListener('click', skip);
+collapseBtn.addEventListener('click', () => {
+  isCollapsed = !isCollapsed;
+  track.parentElement.style.display = isCollapsed ? 'none' : 'block';
+  collapseBtn.textContent = isCollapsed ? 'Expand' : 'Collapse';
+});
+
+speedControl.addEventListener('change', (e) => { currentSpeed = e.target.value; });
+
+function readSoloFilters() {
+  solo.category = categoryFilter.value;
+  solo.verified = verifiedFilter.value;
+  solo.topMin = Number(topMinInput.value || 0) || 0;
+  solo.topMax = Number(topMaxInput.value || 0) || 0;
+  solo.tags = new Set(selectedTags(singleTagsEl, 'roulette-tag-single'));
+  solo.noRepeat = !!(noRepeatInput && noRepeatInput.checked);
+}
+
+for (const input of [categoryFilter, verifiedFilter, topMinInput, topMaxInput]) {
+  input.addEventListener('change', async () => {
+    readSoloFilters();
+    try {
+      localStorage.setItem('roulette_single_filters', JSON.stringify({
+        category: solo.category, verified: solo.verified, topMin: solo.topMin, topMax: solo.topMax,
+        tags: [...solo.tags], noRepeat: solo.noRepeat,
+      }));
+    } catch (e) {}
+    await fetchSoloPool();
+  });
+}
+
+singleTagsEl.addEventListener('change', async () => {
+  readSoloFilters();
+  await fetchSoloPool();
+});
+
+noRepeatInput.addEventListener('change', async () => {
+  readSoloFilters();
+  if (inRoom() && isOwner()) {
+    await saveRoomSettings();
+    return;
+  }
+  await fetchSoloPool();
+});
+
+resetRouletteBtn.addEventListener('click', async () => {
+  if (inRoom()) {
+    if (!canSpinRoom()) return;
+    const res = await fetch(`/api/roulette/room/reset?${roomQuery()}`, { method: 'POST' });
+    const data = await res.json();
+    if (!data.error) {
+      promptedKey = '';
+      myLevel = null;
+      await adoptRoom(data);
+      chosen = null;
+      chosenEl.textContent = '';
+      goalEl.textContent = '';
+    }
+    return;
+  }
+  await fetch('/api/roulette/reset', { method: 'POST' });
+  await fetchSoloPool();
+});
+
+roomModeSelect.addEventListener('change', () => {
+  percentWrap.classList.toggle('hidden', roomModeSelect.value !== 'percent');
+});
+
+let roomSaveTimer = null;
+function scheduleRoomSave() {
+  if (!inRoom() || !isOwner()) return;
+  clearTimeout(roomSaveTimer);
+  roomSaveTimer = setTimeout(() => { if (settingsDirty) saveRoomSettings(); }, 900);
+}
+
+for (const input of [roomListTypeSelect, roomVerifiedModeSelect, roomTopMinInput, roomTopMaxInput,
+                     roomModeSelect, roomGameSelect, roomLivesInput, roomApproveInput,
+                     maxRoundsInput, maxAttemptsInput, roomPublicInput,
+                     requireProofInput, splitSpinsInput]) {
+  if (!input) continue;
+  input.addEventListener('input', () => { settingsDirty = true; });
+  input.addEventListener('change', () => { settingsDirty = true; scheduleRoomSave(); });
+}
+roomTagsEl.addEventListener('change', () => { settingsDirty = true; });
+
+// Make the public/private switch apply right away; waiting for Save is easy to miss.
+roomPublicInput.addEventListener('change', async () => {
+  if (!isOwner()) return;
+  const res = await fetch('/api/roulette/room/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: roomCode, owner_token: roomToken, is_public: roomPublicInput.checked }),
+  });
+  const data = await res.json();
+  if (data.error) {
+    roomPublicInput.checked = !!(room && room.is_public);
+    gameStatusEl.textContent = `Could not change visibility (${data.error}).`;
+    return;
+  }
+  if (room) room.is_public = !!data.is_public;
+  roomPublicInput.checked = !!data.is_public;
+  refreshPublicRooms();
+});
+
+closeRoomBtn.addEventListener('click', async () => {
+  if (!isOwner()) return;
+  closeRoomBtn.disabled = true;
+  await fetch('/api/roulette/room/close', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code: roomCode, owner_token: roomToken }),
+  });
+  closeRoomBtn.disabled = false;
+  await loadRoomState();
+});
+
 submitResultBtn.addEventListener('click', async () => {
-  if (!pendingResultLevel || !inRoom()) return
-  const firstTry = Number(firstTryInput.value)
-  const bestTry = Number(bestTryInput.value)
-  let attemptsUsed = Number(attemptsUsedInput.value || '1')
-  if (!Number.isFinite(firstTry) || !Number.isFinite(bestTry) || !Number.isFinite(attemptsUsed)) {
-    proofNote.textContent = 'Please enter valid numbers.'
-    return
+  if (!pendingPrompt || !inRoom()) return;
+  const firstTry = Number(firstTryInput.value);
+  const bestTry = Number(bestTryInput.value);
+  let attempts = Number(attemptsUsedInput.value || '1');
+  if (!Number.isFinite(firstTry) || !Number.isFinite(bestTry) || !Number.isFinite(attempts)) {
+    proofNote.textContent = 'Enter numbers for first try, best and attempts.';
+    return;
   }
-  if (attemptsUsed < 1) attemptsUsed = 1
-  const fd = new FormData()
-  fd.append('code', roomCode)
-  fd.append('player_id', playerId)
-  fd.append('player_name', (playerNameInput.value || '').trim())
-  fd.append('level_id', String(pendingResultLevel.id))
-  fd.append('round_no', String(pendingRoundNo || roomConfig.current_round || 0))
-  fd.append('first_try_percent', String(firstTry))
-  fd.append('best_percent', String(bestTry))
-  fd.append('attempts_used', String(attemptsUsed))
-  if (proofFileInput.files && proofFileInput.files[0]) {
-    fd.append('proof', proofFileInput.files[0])
-  }
-  submitResultBtn.disabled = true
-  let data = null
+  attempts = Math.max(1, Math.round(attempts));
+  const fd = new FormData();
+  fd.append('code', roomCode);
+  fd.append('player_id', playerId);
+  fd.append('player_name', playerName());
+  fd.append('level_id', String(pendingPrompt.level.id));
+  fd.append('round_no', String(pendingPrompt.roundNo));
+  fd.append('first_try_percent', String(firstTry));
+  fd.append('best_percent', String(bestTry));
+  fd.append('attempts_used', String(attempts));
+  if (proofFileInput.files && proofFileInput.files[0]) fd.append('proof', proofFileInput.files[0]);
+  submitResultBtn.disabled = true;
+  let data = null;
   try {
-    const res = await fetch(`/api/roulette/room/result?code=${encodeURIComponent(roomCode)}&player_id=${encodeURIComponent(playerId)}`, { method: 'POST', body: fd })
-    data = await res.json()
+    const res = await fetch(`/api/roulette/room/result?${roomQuery()}`, { method: 'POST', body: fd });
+    data = await res.json();
   } catch (e) {
-    submitResultBtn.disabled = false
-    proofNote.textContent = 'Could not submit. Please try again.'
-    return
+    submitResultBtn.disabled = false;
+    proofNote.textContent = 'Could not submit. Try again.';
+    return;
   }
-  submitResultBtn.disabled = false
+  submitResultBtn.disabled = false;
   if (data && data.error) {
-    if (data.error === 'proof_required') proofNote.textContent = 'Screenshot proof is required for this room.'
-    else if (data.error === 'bad_file') proofNote.textContent = 'Screenshot must be an image.'
-    else if (data.error === 'kicked') {
-      proofNote.textContent = 'You were kicked from the room.'
-      try { if (window.siteNotifyFor) window.siteNotifyFor('roulette', 'Roulette room', 'You were kicked from the room.') } catch (e) {}
-    } else proofNote.textContent = 'Could not submit. Please check your inputs and try again.'
-    return
+    const messages = {
+      proof_required: 'Screenshot proof is required in this room.',
+      bad_file: 'The screenshot must be an image.',
+      rate_limited: 'Too many uploads. Wait a minute.',
+      attempts_out_of_range: `Attempts must be between 1 and ${room ? room.max_attempts : 10}.`,
+      already_submitted: 'You already submitted this round.',
+      level_mismatch: 'That level is not your current spin.',
+      round_mismatch: 'That round has moved on. Spin again.',
+      not_in_room: 'You are not in this room any more.',
+      kicked: 'You were kicked from the room.',
+    };
+    proofNote.textContent = messages[data.error] || `Could not submit (${data.error}).`;
+    if (data.error === 'not_in_room' || data.error === 'kicked') leaveLocalRoom();
+    return;
   }
-  roomResults = (data && data.results) ? data.results : []
-  renderResults(roomResults)
-  closeResultModal()
-  lastResultPrompt = null
-  syncReopenBtn()
-})
+  if (data.state) adoptRoom(data.state);
+  renderResults(data.results || []);
+  pendingPrompt = null;
+  promptedKey = '';
+  closeResultModal();
+});
 
-setInterval(async () => {
-  if (!inRoom()) return
+// Opening a level page keeps the seat: presence is a heartbeat, and a tab that
+// stops polling is pruned by the server after ~45s. Closing the site therefore
+// removes you from the room shortly after, without losing your round.
+async function poll() {
+  if (!inRoom()) return;
+  const data = await loadRoomState();
+  if (!data || !data.error) return;
+  if (data.error === 'kicked') {
+    gameStatusEl.textContent = 'You were kicked from the room.';
+    leaveLocalRoom();
+  } else if (data.error === 'not_found') {
+    gameStatusEl.textContent = 'The room closed.';
+    leaveLocalRoom();
+  }
+}
+
+function restoreSoloFilters() {
   try {
-    const name = (playerNameInput.value || '').trim()
-    const qs = `code=${encodeURIComponent(roomCode)}&player_id=${encodeURIComponent(playerId)}&player_name=${encodeURIComponent(name)}`
-    const res = await fetch(`/api/roulette/room/state?${qs}`)
-    const data = await res.json()
-    if (data && data.error === 'kicked') {
-      try { if (window.siteNotifyFor) window.siteNotifyFor('roulette', 'Roulette room', 'You were kicked from the room.') } catch (e) {}
-      setRoomUi(null)
-      await fetchPool()
-      return
-    }
-    if (data && !data.error) {
-      const nextPool = data.levels || []
-      const oldIds = (pool || []).map(lv => lv.id).join(',')
-      const newIds = (nextPool || []).map(lv => lv.id).join(',')
-      roomConfig = {
-        max_rounds: (typeof data.max_rounds === 'number') ? data.max_rounds : roomConfig.max_rounds,
-        max_attempts: (typeof data.max_attempts === 'number') ? data.max_attempts : roomConfig.max_attempts,
-        current_round: (typeof data.current_round === 'number') ? data.current_round : roomConfig.current_round,
-        require_proof: !!data.require_proof
-      }
-      roomMeta = {
-        category: data.category || roomMeta.category,
-        verified_mode: data.verified_mode || roomMeta.verified_mode,
-        tags: Array.isArray(data.tags) ? data.tags : roomMeta.tags,
-        is_public: !!data.is_public,
-        closed: !!data.closed,
-        top_n: (typeof data.top_n === 'number') ? data.top_n : roomMeta.top_n,
-        no_repeat: !!data.no_repeat,
-        players: data.players || roomMeta.players
-      }
-      roomResults = data.results || roomResults
-      syncRoomUi()
-      renderResults(roomResults)
-      renderPlayers(roomMeta.players)
-      if (oldIds !== newIds) {
-        pool = nextPool
-        if (!isAnimatingSpin) buildTrack()
-        else pendingTrackRebuild = true
-      }
-      if (data.last_level && (!chosen || chosen.id !== data.last_level.id)) {
-        chosen = data.last_level
-        const showRemoteChosen = () => {
-          chosenEl.textContent = `Chosen: ID ${displayLevelId(chosen)} • ${chosen.name} — ${chosen.creator}`
-          openLink.href = `/level/${chosen.id}`
-          openLink.classList.remove('pointer-events-none')
-          openLink.classList.remove('opacity-50')
-          skipBtn.disabled = !(isOwner() || IS_STAFF)
-          const roundNo = roomConfig.current_round || 0
-          if (lastPrompt.levelId !== chosen.id || lastPrompt.roundNo !== roundNo) {
-            lastPrompt = { levelId: chosen.id, roundNo }
-            openResultModal(chosen, roundNo, roomConfig.require_proof, roomConfig.max_attempts)
-          }
-        }
-        if (pool.length < 2 || isCollapsed || track.parentElement.clientWidth === 0) {
-          showRemoteChosen()
-        } else {
-          track.style.transition = 'none'
-          track.style.transform = 'translateX(0px)'
-          await new Promise(r => setTimeout(r, 50))
-          const baseIdx = pool.findIndex(lv => lv.id === chosen.id)
-          if (baseIdx < 0) {
-            showRemoteChosen()
-          } else {
-            const loops = 6
-            const finalIdx = Math.max(0, baseIdx) + loops * pool.length
-            const center = track.parentElement.clientWidth / 2 - itemWidth.card / 2
-            const target = Math.round(finalIdx * itemWidth.step - center)
-            const duration = spinDurationMs()
-            isAnimatingSpin = true
-            track.style.transition = `transform ${duration}ms cubic-bezier(0.1, 0.7, 0, 1)`
-            track.style.transform = `translateX(-${target}px)`
-            setTimeout(() => {
-              showRemoteChosen()
-              isAnimatingSpin = false
-              if (pendingTrackRebuild) {
-                pendingTrackRebuild = false
-                buildTrack()
-              }
-            }, duration)
-          }
-        }
-      }
-    }
+    const raw = localStorage.getItem('roulette_single_filters');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (saved.category) solo.category = saved.category;
+    if (saved.verified) solo.verified = saved.verified;
+    if (Number.isFinite(Number(saved.topMin))) solo.topMin = Number(saved.topMin);
+    if (Number.isFinite(Number(saved.topMax))) solo.topMax = Number(saved.topMax);
+    if (Array.isArray(saved.tags)) solo.tags = new Set(saved.tags);
+    solo.noRepeat = !!saved.noRepeat;
   } catch (e) {}
-}, 1200)
+  categoryFilter.value = solo.category;
+  verifiedFilter.value = solo.verified;
+  topMinInput.value = solo.topMin || '';
+  topMaxInput.value = solo.topMax || '';
+  noRepeatInput.checked = !!solo.noRepeat;
+  setSelectedTags(singleTagsEl, [...solo.tags], 'roulette-tag-single');
+}
 
-fetchPool()
-refreshPublicRooms()
-setInterval(() => { if (!inRoom()) refreshPublicRooms() }, 4000)
+async function init() {
+  restoreSoloFilters();
+  if (!IS_AUTH) {
+    gameStatusEl.textContent = 'Log in to spin and to join rooms.';
+    chosenEl.textContent = '';
+  }
+  if (IS_AUTH) await fetchSoloPool();
+  else { pool = []; buildTrack(); }
+  syncControls();
+  refreshPublicRooms();
+  let resume = '';
+  try { resume = sessionStorage.getItem('roulette_room') || ''; } catch (e) {}
+  if (IS_AUTH && resume) {
+    await joinRoom(resume);
+  }
+  pollTimer = setInterval(poll, 2000);
+  setInterval(refreshPublicRooms, 5000);
+}
+
+init();
 </script>
-
-
-
 {% endblock %}

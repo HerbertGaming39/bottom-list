@@ -83,7 +83,7 @@
                 <form method="POST" action="{{ url_for('admin.gen_login_link', user_id=user.id) }}" class="w-full">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg">Generate 15-min Discord login link</button>
-                    <span class="text-xs text-gray-500 ml-2">For accounts that never logged in — lets them bind Discord once.</span>
+                    <span class="text-xs text-gray-500 ml-2">For accounts that never logged in, so they can bind Discord once.</span>
                 </form>
                 {% endif %}
                 <button type="submit" class="bg-blue-700 hover:bg-blue-600 text-white font-semibold px-6 py-2.5 rounded-lg text-sm transition-colors">Save Changes</button>

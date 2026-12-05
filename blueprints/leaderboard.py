@@ -113,6 +113,14 @@ def filter_blocked_from_leaderboard(users, current_user_id):
     return [u for u in users if u.id not in hide_ids]
 
 
+def _list_order():
+    """Keep main-list levels ahead of the other lists in the combined view."""
+    from sqlalchemy import case
+    return case((Level.list_type == 'main', 0),
+                (Level.list_type == 'challenge', 1),
+                (Level.list_type == 'platformer', 2), else_=3)
+
+
 @leaderboard_bp.route('/leaderboard/user/<int:user_id>/details')
 def leaderboard_user_details(user_id):
     list_type = (request.args.get('list') or 'main').strip().lower()
@@ -132,7 +140,9 @@ def leaderboard_user_details(user_id):
         {'id': r.id, 'level_id': r.level_id, 'level_name': lv.name if lv else 'Deleted level', 'creator': lv.creator if lv else 'Unknown',
          'submitted_at': r.submitted_at.isoformat() if r.submitted_at else None,
          'video_url': r.video_url or '', 'device': r.device or ''}
-        for r, lv in rec_q.order_by(Record.submitted_at.desc()).limit(limit).all()
+        # Best levels first (list position), not newest submissions.
+        for r, lv in rec_q.order_by(_list_order(), Level.position.asc().nullslast(),
+                                     Record.submitted_at.desc()).limit(limit).all()
     ]
 
     from models import LevelSubmission

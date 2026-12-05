@@ -454,11 +454,30 @@ def submit_record():
         record = Record(user_id=current_user.id, level_id=level_id, video_url=video_url, device=device,
                         comment=comment, beaten_on_vc=beaten_on_vc, vc_proof_filename=vc_proof_filename,
                         proof_image_filename=proof_image_filename, rating_deco=rating_deco,
-                        rating_gameplay=rating_gameplay, rating_difficulty=rating_difficulty, status='pending')
+                        rating_gameplay=rating_gameplay, rating_difficulty=rating_difficulty, status='approved')
         db.session.add(record)
         db.session.commit()
-        add_site_log('record_submit', f'{current_user.username} submitted a record for "{lv.name}" ({lt}).', actor_user_id=current_user.id)
-        flash('Record submitted successfully! Waiting for approval.', 'success')
+        # Auto-accepted: run the same side effects a manual approval would
+        try:
+            recalc_user_points_for_users([current_user.id])
+        except Exception:
+            pass
+        try:
+            bcoin_amt = max(1, int(float(lv.points_reward or 0) / 2))
+            current_user.bcoins = (current_user.bcoins or 0) + bcoin_amt
+            current_user.total_bcoins_earned = (current_user.total_bcoins_earned or 0) + bcoin_amt
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+        proof = video_url or ''
+        if not proof and proof_image_filename:
+            try:
+                proof = url_for('static', filename=f'record_proofs/{proof_image_filename}', _external=True)
+            except Exception:
+                pass
+        send_discord_message(f'Proof auto-accepted for "{lv.name}" by {current_user.username}. Proof: {proof}', event_type='record_approved')
+        add_site_log('points_change', f'{current_user.username} submitted a record for "{lv.name}" ({lt}), auto-accepted.', actor_user_id=current_user.id)
+        flash('Record submitted and automatically accepted!', 'success')
         return redirect(url_for('profile.user_profile', user_id=current_user.id))
 
     import random

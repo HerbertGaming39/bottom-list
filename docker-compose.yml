@@ -10,10 +10,10 @@ services:
     ports:
       - "127.0.0.1:6890:6890"
     volumes:
-      - ./instance:/app/instance
-      - ./static:/app/static
-      - ./logs:/app/logs
-      - ./backups:/app/backups
+      - /home/marcel/site3/instance:/app/instance
+      - /home/marcel/site3/static:/app/static
+      - /home/marcel/site3/logs:/app/logs
+      - /home/marcel/site3/backups:/app/backups
     tmpfs:
       - /tmp:size=64m,mode=1777
     read_only: true
@@ -40,9 +40,9 @@ services:
     restart: unless-stopped
     command: python auxiliary/discord_bot.py
     volumes:
-      - ./instance:/app/instance
-      - ./static:/app/static
-      - ./logs:/app/logs
+      - /home/marcel/site3/instance:/app/instance
+      - /home/marcel/site3/static:/app/static
+      - /home/marcel/site3/logs:/app/logs
     tmpfs:
       - /tmp:size=64m,mode=1777
     read_only: true

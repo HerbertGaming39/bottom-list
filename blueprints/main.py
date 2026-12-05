@@ -580,7 +580,9 @@ def roulette():
         auth_username = str(getattr(current_user, 'username', '') or '')
     except Exception:
         pass
-    return render_template('roulette.html', auth_user_id=auth_user_id, auth_username=auth_username)
+    from blueprints.roulette import all_roulette_tags
+    return render_template('roulette.html', auth_user_id=auth_user_id, auth_username=auth_username,
+                           roulette_tags=all_roulette_tags())
 
 
 # ── Misc ──────────────────────────────────────────────────────────────────────

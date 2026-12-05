@@ -48,3 +48,10 @@ faq.txt
 static/
 opencode.exe
 trash/ 
+
+# Local environment
+venv/
+logs/
+backups/
+NUL
+.pytest_cache/
