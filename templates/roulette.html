@@ -95,6 +95,35 @@
       </div>
     </div>
 
+    <style>
+      @keyframes rr-kick {
+        0% { transform: translateX(0) rotate(0deg); }
+        18% { transform: translateX(-18px) rotate(-7deg); }
+        45% { transform: translateX(5px) rotate(2deg); }
+        100% { transform: translateX(0) rotate(0deg); }
+      }
+      #rr-gun-img.rr-recoil { animation: rr-kick 320ms ease-out; }
+      @keyframes rr-flash-pop {
+        0% { opacity: 0; transform: translate(-50%,-50%) scale(0.35); }
+        22% { opacity: 1; transform: translate(-50%,-50%) scale(1.15); }
+        100% { opacity: 0; transform: translate(-50%,-50%) scale(1.6); }
+      }
+      #rr-flash.rr-flash { animation: rr-flash-pop 300ms ease-out; }
+      @keyframes rr-shake {
+        0%, 100% { transform: translate(0, 0); }
+        20% { transform: translate(-6px, 3px); }
+        40% { transform: translate(5px, -4px); }
+        60% { transform: translate(-4px, -2px); }
+        80% { transform: translate(3px, 3px); }
+      }
+      .rr-shake { animation: rr-shake 280ms ease-in-out; }
+      @keyframes rr-hit {
+        0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.9); }
+        100% { box-shadow: 0 0 0 18px rgba(239,68,68,0); }
+      }
+      .rr-hit { animation: rr-hit 800ms ease-out; }
+    </style>
+
     <div id="gun-wrap" class="mt-4 hidden">
       <div class="glass-panel p-4 rounded-lg">
         <div class="flex items-center justify-between mb-2">
@@ -104,12 +133,15 @@
         <div class="relative mx-auto" style="width:min(92vw,420px);height:min(92vw,420px)">
           <div class="absolute inset-6 rounded-full border border-slate-700/70"></div>
           <div id="rr-players" class="absolute inset-0"></div>
-          <div id="rr-gun" class="absolute left-1/2 top-1/2 w-20 h-20 transition-transform duration-700" style="transform:translate(-50%,-50%)">
-            <img src="{{ url_for('static', filename='gund.png') }}" alt="gun" class="w-full h-full object-contain">
+          <div id="rr-gun" class="absolute left-1/2 top-1/2 w-20 h-20" style="transform:translate(-50%,-50%);transition:transform 700ms">
+            <img id="rr-gun-img" src="{{ url_for('static', filename='gund.png') }}" alt="gun" class="w-full h-full object-contain">
+            <div id="rr-flash" class="absolute w-16 h-16 rounded-full pointer-events-none" style="left:100%;top:50%;transform:translate(-50%,-50%);opacity:0;background:radial-gradient(circle, rgba(255,242,160,0.95) 0%, rgba(255,150,40,0.8) 38%, rgba(255,80,0,0) 70%);"></div>
           </div>
         </div>
         <div id="rr-shot" class="text-center text-sm text-gray-200 mt-2"></div>
         <div class="mt-3 flex flex-wrap gap-2 justify-center items-center">
+          <button id="rr-spin" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-5 py-2.5 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none">Spin the gun</button>
+          <button id="rr-again" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 rounded transition-colors">Play again</button>
           <input id="rr-percent" type="number" min="0" max="100" step="0.1" placeholder="%" class="hidden w-24 bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-center">
           <button id="rr-win" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded">I beat it</button>
           <button id="rr-fail" class="hidden bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-2 rounded">I failed</button>
@@ -118,6 +150,7 @@
           <button id="rr-reject" class="hidden bg-red-700 hover:bg-red-800 text-white text-sm px-3 py-2 rounded">Reject</button>
         </div>
         <div id="rr-log" class="mt-3 text-xs text-gray-400 text-center"></div>
+        <audio id="rr-sound" preload="auto" src="{{ url_for('static', filename='guneffect.mp3') }}"></audio>
       </div>
     </div>
 
@@ -229,9 +262,12 @@
 
     <div id="results-wrap" class="mt-6 hidden">
       <div class="glass-panel p-4 rounded-lg text-left">
-        <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center justify-between gap-3 mb-3">
           <div class="text-sm text-gray-300 font-semibold">Results</div>
-          <div id="winner" class="text-xs text-yellow-300"></div>
+          <div class="flex items-center gap-2">
+            <button id="play-again" class="hidden bg-purple-600 hover:bg-purple-700 text-white text-xs px-3 py-1.5 rounded">Play again</button>
+            <div id="winner" class="text-xs text-yellow-300"></div>
+          </div>
         </div>
         <div id="results" class="space-y-2"></div>
       </div>
@@ -329,6 +365,12 @@ const rrDecline = el('rr-decline');
 const rrApprove = el('rr-approve');
 const rrReject = el('rr-reject');
 const rrLog = el('rr-log');
+const rrSpin = el('rr-spin');
+const rrAgain = el('rr-again');
+const rrSound = el('rr-sound');
+const rrFlash = el('rr-flash');
+const rrGunImg = el('rr-gun-img');
+const playAgainBtn = el('play-again');
 const saveRoomSettingsBtn = el('save-room-settings');
 const closeRoomBtn = el('close-room');
 const roomTagsEl = el('room-tags');
@@ -371,6 +413,11 @@ let promptedKey = '';
 let pollTimer = null;
 let poolIds = '';
 let settingsDirty = false;
+let gunAim = 0;
+let gunReady = false;
+let gunRoundSeen = 0;
+let gunShotKey = '';
+let gunFireTimer = null;
 
 function ensurePlayerId() {
   let id = localStorage.getItem('roulette_player_id') || '';
@@ -562,7 +609,14 @@ function currentGoal(level) {
 }
 
 function syncControls() {
-  spinBtn.textContent = (room && room.game === 'gun') ? 'Spin the gun' : 'Spin';
+  const gunRoom = !!(room && room.game === 'gun');
+  spinBtn.textContent = 'Spin';
+  // The gun is spun from inside its own panel, so the top row step aside.
+  spinBtn.classList.toggle('hidden', gunRoom);
+  skipBtn.classList.toggle('hidden', gunRoom);
+  if (rrSpin) {
+    rrSpin.disabled = !canSpinRoom() || !!(room && room.gun && room.gun.winner);
+  }
   const loggedIn = IS_AUTH;
   if (inRoom()) {
     spinBtn.disabled = !canSpinRoom();
@@ -702,8 +756,8 @@ function renderGun() {
     const lives = Number(raw === undefined ? (room.lives || 3) : raw);
     const dots = '<span class="text-red-400">' + '&#9679;'.repeat(Math.max(0, lives)) + '</span>';
     const avatar = p.avatar
-      ? `<img src="${escapeHtml(p.avatar)}" alt="" class="w-11 h-11 rounded-full mx-auto object-cover ${isTarget ? 'ring-2 ring-red-500' : 'ring-1 ring-slate-600'}">`
-      : `<div class="w-11 h-11 rounded-full mx-auto bg-slate-700 flex items-center justify-center text-sm text-gray-200 ${isTarget ? 'ring-2 ring-red-500' : ''}">${escapeHtml((p.name || '?').slice(0, 1).toUpperCase())}</div>`;
+      ? `<img src="${escapeHtml(p.avatar)}" alt="" data-player="${escapeHtml(p.id)}" class="rr-avatar w-11 h-11 rounded-full mx-auto object-cover ${isTarget ? 'ring-2 ring-red-500' : 'ring-1 ring-slate-600'}">`
+      : `<div class="rr-avatar w-11 h-11 rounded-full mx-auto bg-slate-700 flex items-center justify-center text-sm text-gray-200 ${isTarget ? 'ring-2 ring-red-500' : ''}" data-player="${escapeHtml(p.id)}">${escapeHtml((p.name || '?').slice(0, 1).toUpperCase())}</div>`;
     return `<div class="absolute -translate-x-1/2 -translate-y-1/2 text-center" style="left:${left}%;top:${top}%;width:84px">
       ${avatar}
       <div class="text-[11px] text-white truncate mt-1">${escapeHtml(p.name)}${p.is_owner ? ' <span class="text-yellow-300">owner</span>' : ''}</div>
@@ -713,7 +767,28 @@ function renderGun() {
   const idx = alive.findIndex(p => p.id === liveTarget);
   // The art's barrel points right (0deg); players are laid out from the top (-90deg).
   const aim = idx >= 0 ? (idx / total) * 360 - 90 : 0;
-  rrGun.style.transform = `translate(-50%,-50%) rotate(${aim}deg)`;
+  const freshRound = gunReady && r.round_no !== gunRoundSeen;
+  gunReady = true;
+  gunRoundSeen = r.round_no;
+  if (idx >= 0) {
+    if (freshRound && r.state !== 'idle') {
+      // Two extra turns before settling on the player under the gun.
+      const delta = ((aim - gunAim) % 360 + 360) % 360;
+      gunAim += 360 * 2 + delta;
+      rrGun.style.transition = 'transform 2100ms cubic-bezier(0.12, 0.72, 0.08, 1)';
+    } else {
+      gunAim += shortestDelta(gunAim, aim);
+      rrGun.style.transition = 'transform 500ms ease-out';
+    }
+    rrGun.style.transform = `translate(-50%,-50%) rotate(${gunAim}deg)`;
+  }
+  const shotKey = `${r.round_no}:${liveTarget}`;
+  if (liveTarget && freshRound && shotKey !== gunShotKey) {
+    gunShotKey = shotKey;
+    clearTimeout(gunFireTimer);
+    gunFireTimer = setTimeout(() => fireGun(liveTarget), 2050);
+  }
+  rrAgain.classList.toggle('hidden', !((isOwner() || IS_STAFF) && !!r.winner));
 
   const isTarget = liveTarget === playerId;
   const lvl = r.level;
@@ -745,6 +820,72 @@ function renderGun() {
   }
   const outNames = players.filter(p => outIds.includes(p.id)).map(p => p.name);
   rrLog.textContent = outNames.length ? `Out: ${outNames.join(', ')}` : '';
+}
+
+function shortestDelta(from, to) {
+  return ((to - from) % 360 + 540) % 360 - 180;
+}
+
+function fireGun(victimId) {
+  try {
+    rrSound.currentTime = 0;
+    const p = rrSound.play();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+  rrGunImg.classList.remove('rr-recoil');
+  rrFlash.classList.remove('rr-flash');
+  void rrGunImg.offsetWidth;
+  rrGunImg.classList.add('rr-recoil');
+  rrFlash.classList.add('rr-flash');
+  const panel = gunWrap && gunWrap.querySelector('.glass-panel');
+  if (panel) {
+    panel.classList.remove('rr-shake');
+    void panel.offsetWidth;
+    panel.classList.add('rr-shake');
+    setTimeout(() => panel.classList.remove('rr-shake'), 400);
+  }
+  for (const node of rrPlayers.querySelectorAll('.rr-avatar')) {
+    node.classList.toggle('rr-hit', node.dataset.player === victimId);
+  }
+  setTimeout(() => {
+    for (const node of rrPlayers.querySelectorAll('.rr-hit')) node.classList.remove('rr-hit');
+  }, 900);
+}
+
+// Browsers only allow audio after a gesture; prime the clip on the first tap.
+function unlockGunSound() {
+  try {
+    rrSound.muted = true;
+    const p = rrSound.play();
+    const done = () => { rrSound.pause(); rrSound.currentTime = 0; rrSound.muted = false; };
+    if (p && p.then) p.then(done).catch(() => { rrSound.muted = false; });
+    else done();
+  } catch (e) { rrSound.muted = false; }
+}
+
+document.addEventListener('pointerdown', unlockGunSound, { once: true });
+
+async function playAgain() {
+  if (!inRoom() || !canSpinRoom()) return;
+  const res = await fetch(`/api/roulette/room/reset?${roomQuery()}`, { method: 'POST' });
+  const data = await res.json();
+  if (data.error) {
+    gameStatusEl.textContent = `Could not restart (${data.error}).`;
+    return;
+  }
+  promptedKey = '';
+  myLevel = null;
+  chosen = null;
+  chosenEl.textContent = '';
+  goalEl.textContent = '';
+  gunReady = false;
+  gunRoundSeen = 0;
+  gunShotKey = '';
+  gunAim = 0;
+  clearTimeout(gunFireTimer);
+  rrGun.style.transition = 'transform 400ms ease-out';
+  rrGun.style.transform = 'translate(-50%,-50%) rotate(0deg)';
+  await adoptRoom(data);
 }
 
 async function gunAction(path, body) {
@@ -784,6 +925,9 @@ rrFail.addEventListener('click', () => gunAction('/api/roulette/room/gun/result'
 rrDecline.addEventListener('click', () => gunAction('/api/roulette/room/gun/decline', {}));
 rrApprove.addEventListener('click', () => gunAction('/api/roulette/room/gun/approve', { approve: true }));
 rrReject.addEventListener('click', () => gunAction('/api/roulette/room/gun/approve', { approve: false }));
+rrSpin.addEventListener('click', spin);
+rrAgain.addEventListener('click', playAgain);
+if (playAgainBtn) playAgainBtn.addEventListener('click', playAgain);
 
 function roomLabel(r) {
   const parts = [];
@@ -908,6 +1052,7 @@ function syncReopen() {
 }
 
 function renderResults(list) {
+  if (playAgainBtn) playAgainBtn.classList.toggle('hidden', !inRoom() || !(isOwner() || IS_STAFF));
   const rows = (list || []).slice().reverse().slice(0, 50);
   if (!rows.length) {
     resultsEl.innerHTML = '<div class="text-sm text-gray-500">No results yet.</div>';
@@ -1089,6 +1234,7 @@ async function joinRoom(codeRaw) {
 
 async function spin() {
   if (!IS_AUTH) { gameStatusEl.textContent = 'Log in to spin.'; return; }
+  unlockGunSound();
   if (!ready && !inRoom()) await fetchSoloPool();
   spinBtn.disabled = true;
   skipBtn.disabled = true;
@@ -1150,8 +1296,10 @@ async function spin() {
   if (data.error) {
     gameStatusEl.textContent = data.error === 'empty_pool' ? 'Pool empty. Reset the roulette.' : `Spin failed (${data.error}).`;
     await fetchSoloPool();
+    syncControls();
     return;
   }
+  spinBtn.disabled = false;
   const level = data.level;
   animateWheel(level, async () => {
     if (solo.noRepeat) {
@@ -1286,17 +1434,7 @@ noRepeatInput.addEventListener('change', async () => {
 
 resetRouletteBtn.addEventListener('click', async () => {
   if (inRoom()) {
-    if (!canSpinRoom()) return;
-    const res = await fetch(`/api/roulette/room/reset?${roomQuery()}`, { method: 'POST' });
-    const data = await res.json();
-    if (!data.error) {
-      promptedKey = '';
-      myLevel = null;
-      await adoptRoom(data);
-      chosen = null;
-      chosenEl.textContent = '';
-      goalEl.textContent = '';
-    }
+    await playAgain();
     return;
   }
   await fetch('/api/roulette/reset', { method: 'POST' });

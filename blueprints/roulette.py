@@ -363,6 +363,7 @@ def _gun_state(room):
     rs.setdefault('pending', None)
     rs.setdefault('round_no', 0)
     rs.setdefault('winner', '')
+    rs.setdefault('last_shot', '')
     rs.setdefault('log', [])
     lives = int(room.get('lives') or DEFAULT_LIVES)
     members = {p.get('id') for p in (room.get('players') or []) if p.get('id')}
@@ -754,7 +755,12 @@ def roulette_room_spin():
                 room['pool'] = pool
             if not pool:
                 return jsonify({'error': 'empty_pool'}), 400
-            victim = secrets.choice(alive)
+            # Never hand the gun to the same player twice in a row while there
+            # is somebody else alive to take the shot.
+            recent = rs.get('last_shot') or ''
+            candidates = [p for p in alive if (p.get('id') or '') != recent] or alive
+            victim = secrets.choice(candidates)
+            rs['last_shot'] = victim.get('id') or ''
             level_id = secrets.choice(pool)
             lv = db.session.get(Level, level_id)
             if not lv:
