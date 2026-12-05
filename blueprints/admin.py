@@ -1544,7 +1544,10 @@ def admin_pages_edit(page_id):
             return redirect(url_for('admin.admin_pages_edit', page_id=page_id))
         page.title = title[:200]
         page.body = body
-        page.is_html = is_html
+        # SECURITY: raw-HTML pages are an XSS vector; the edit form must enforce
+        # the same admin-only rule as create/update.
+        if get_user_rank(current_user) == 'admin':
+            page.is_html = is_html
         page.updated_at = datetime.utcnow()
         db.session.commit()
         add_site_log('admin_action', f'{current_user.username} updated page "{page.slug}".', actor_user_id=current_user.id)
@@ -2111,7 +2114,7 @@ def admin_db_export(model_name):
     if not model:
         abort(404)
     fmt = (request.args.get('fmt') or 'csv').strip().lower()
-    limit = max(1, min(200000, int(request.args.get('limit', 20000))))
+    limit = max(1, min(200000, safe_int(request.args.get('limit', 20000), default=20000, hi=200000)))
     cols = [c.name for c in model.__table__.columns]
     rows = model.query.limit(limit).all()
     if fmt == 'json':

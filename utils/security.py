@@ -132,6 +132,18 @@ def validate_csrf() -> bool:
     if request.method in ('GET', 'HEAD', 'OPTIONS', 'TRACE'):
         return True
     if request.path.startswith('/api/'):
+        # API calls are JSON/multipart from our own pages. Browsers send Origin
+        # on cross-site POSTs, so reject foreign origins instead of exempting
+        # the whole namespace (which allowed CSRF against multipart endpoints).
+        src = (request.headers.get('Origin') or request.headers.get('Referer') or '').strip()
+        if src:
+            try:
+                host = (urllib.parse.urlparse(src).netloc or '').lower()
+            except Exception:
+                return False
+            # An empty host means a sandboxed/null origin: not our page.
+            if not host or host != (request.host or '').lower():
+                return False
         return True
     token = session.get('_csrf_token') or ''
     # SECURITY: token is accepted from form body or header ONLY.

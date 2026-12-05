@@ -787,16 +787,52 @@ def user_stats(user_id):
 @login_required
 def export_my_data():
     import json
-    from blueprints.api import _user_profile_json, _record_json
+
+    def _media_url(folder, name):
+        name = (name or '').strip()
+        if not name:
+            return None
+        try:
+            return url_for('static', filename=f'{folder}/{name}')
+        except Exception:
+            return None
+
     recs = Record.query.filter(Record.user_id == current_user.id).order_by(Record.submitted_at.desc()).all()
     subs = LevelSubmission.query.filter(LevelSubmission.user_id == current_user.id).order_by(LevelSubmission.submitted_at.desc()).all()
-    payload = {'user': _user_profile_json(current_user), 'records': [], 'submissions': []}
+    payload = {
+        'user': {
+            'id': current_user.id,
+            'username': current_user.username,
+            'points': float(getattr(current_user, 'points', 0.0) or 0.0),
+            'rank': getattr(current_user, 'rank', None),
+            'avatar_url': _media_url('profile_media', getattr(current_user, 'avatar_filename', '')),
+            'banner_url': _media_url('profile_media', getattr(current_user, 'banner_filename', '')),
+        },
+        'records': [],
+        'submissions': [],
+    }
     for r in recs:
         try:
             lv = r.level
         except Exception:
             lv = None
-        payload['records'].append(_record_json(r, lv))
+        payload['records'].append({
+            'id': r.id,
+            'status': r.status,
+            'device': getattr(r, 'device', None),
+            'video_url': getattr(r, 'video_url', None),
+            'beaten_on_vc': bool(getattr(r, 'beaten_on_vc', False)),
+            'proof_image_url': _media_url('record_proofs', getattr(r, 'proof_image_filename', '')),
+            'vc_proof_url': _media_url('vc_proofs', getattr(r, 'vc_proof_filename', '')),
+            'submitted_at': r.submitted_at.isoformat() if r.submitted_at else None,
+            'level': {
+                'id': getattr(lv, 'id', None),
+                'name': getattr(lv, 'name', None),
+                'list_type': getattr(lv, 'list_type', None),
+                'position': getattr(lv, 'position', None),
+                'points_reward': float(getattr(lv, 'points_reward', 0.0) or 0.0),
+            } if lv else None,
+        })
     for s in subs:
         payload['submissions'].append({'id': s.id, 'name': s.name, 'creator': s.creator, 'video_url': s.video_url, 'status': s.status, 'submitted_at': s.submitted_at.isoformat() if s.submitted_at else None})
     data = json.dumps(payload, default=str)

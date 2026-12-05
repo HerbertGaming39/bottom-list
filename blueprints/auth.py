@@ -31,6 +31,27 @@ from utils.security import (
 auth_bp = Blueprint('auth', __name__)
 
 
+def _safe_next(raw: str, fallback: str = '') -> str:
+    """Only same-origin paths or absolute URLs on this host may be used as a
+    post-login redirect; everything else falls back to the given default."""
+    nxt = (raw or '').strip()
+    if not nxt:
+        return fallback
+    if nxt.startswith('/'):
+        # //host and /\\host are protocol-relative open redirects
+        if nxt[1:2] in ('/', '\\'):
+            return fallback
+        return nxt
+    try:
+        parsed = urllib.parse.urlparse(nxt)
+    except Exception:
+        return fallback
+    if parsed.scheme in ('http', 'https') and parsed.netloc.lower() == (request.host or '').lower():
+        path = parsed.path or '/'
+        return f'{path}?{parsed.query}' if parsed.query else path
+    return fallback
+
+
 # ── Login ─────────────────────────────────────────────────────────────────────
 
 @auth_bp.route('/login', methods=['GET'])
@@ -126,13 +147,8 @@ def guidelines():
         current_user.guidelines_accepted_at = datetime.utcnow()
         db.session.commit()
         add_site_log('guidelines_accept', f'{current_user.username} accepted guidelines.', actor_user_id=current_user.id)
-        nxt = (request.args.get('next') or '').strip()
-        if not nxt.startswith('/'):
-            nxt = url_for('main.home')
-        return redirect(nxt)
-    nxt = (request.args.get('next') or '').strip()
-    if nxt and not nxt.startswith('/'):
-        nxt = ''
+        return redirect(_safe_next(request.args.get('next'), url_for('main.home')))
+    nxt = _safe_next(request.args.get('next'), '')
     return render_template('guidelines_accept.html', guidelines_url=get_guidelines_url(), next=nxt)
 
 
@@ -148,7 +164,7 @@ def discord_login():
     state = uuid.uuid4().hex
     session['discord_oauth_state'] = state
     session['discord_oauth_mode'] = 'login'
-    session['discord_oauth_next'] = (request.args.get('next') or url_for('main.home'))
+    session['discord_oauth_next'] = _safe_next(request.args.get('next'), url_for('main.home'))
     params = {
         'client_id': get_discord_client_id(),
         'redirect_uri': get_discord_redirect_uri(),
@@ -172,7 +188,7 @@ def discord_link():
     state = uuid.uuid4().hex
     session['discord_oauth_state'] = state
     session['discord_oauth_mode'] = mode
-    session['discord_oauth_next'] = (request.args.get('next') or request.referrer or url_for('main.home'))
+    session['discord_oauth_next'] = _safe_next(request.args.get('next') or request.referrer, url_for('main.home'))
     params = {
         'client_id': get_discord_client_id(),
         'redirect_uri': get_discord_redirect_uri(),
@@ -190,7 +206,7 @@ def discord_callback():
     err = (request.args.get('error') or '').strip()
     if err:
         flash('Discord linking cancelled.', 'warning')
-        return redirect(session.get('discord_oauth_next') or url_for('main.home'))
+        return redirect(_safe_next(session.get('discord_oauth_next'), url_for('main.home')))
     code = (request.args.get('code') or '').strip()
     state = (request.args.get('state') or '').strip()
     want_state = (session.get('discord_oauth_state') or '').strip()
@@ -201,7 +217,7 @@ def discord_callback():
         return redirect(url_for('main.home'))
     session.pop('discord_oauth_state', None)
     mode = (session.get('discord_oauth_mode') or '').strip().lower() or 'profile'
-    nxt = session.get('discord_oauth_next') or url_for('main.home')
+    nxt = _safe_next(session.get('discord_oauth_next'), url_for('main.home'))
     session.pop('discord_oauth_mode', None)
     session.pop('discord_oauth_next', None)
     try:

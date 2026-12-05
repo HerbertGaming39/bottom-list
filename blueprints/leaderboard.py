@@ -126,7 +126,10 @@ def leaderboard_user_details(user_id):
     list_type = (request.args.get('list') or 'main').strip().lower()
     if list_type not in ('main', 'challenge', 'platformer', 'all'):
         list_type = 'main'
-    limit = min(max(5, int(request.args.get('limit') or 40)), 200)
+    try:
+        limit = min(max(5, int(request.args.get('limit') or 40)), 200)
+    except (TypeError, ValueError):
+        limit = 40
 
     rec_q = (
         db.session.query(Record, Level)
@@ -153,54 +156,3 @@ def leaderboard_user_details(user_id):
     ]
 
     return jsonify({'records': recs, 'submissions': subs, 'list': list_type})
-
-
-@leaderboard_bp.route('/api/leaderboard/users')
-def api_leaderboard_users():
-    from blueprints.api import _api_auth
-    _, auth_err = _api_auth()
-    if auth_err:
-        return auth_err
-    sort_by = request.args.get('sort', 'points')
-    filter_device = request.args.get('device', '')
-    filter_status = request.args.get('status', '')
-    list_type = (request.args.get('list') or 'main').strip().lower()
-    users, _clans, _view, list_type = leaderboard_rows('users', list_type, sort_by, filter_device, filter_status)
-    from flask_login import current_user
-    if getattr(current_user, 'is_authenticated', False):
-        users = filter_blocked_from_leaderboard(users, current_user.id)
-    data = []
-    for u in users:
-        clan_id = getattr(u, 'clan_id', None)
-        clan_name = None
-        try:
-            if clan_id:
-                rel = getattr(u, 'clan', None)
-                clan_name = getattr(rel, 'name', None) if rel else None
-        except Exception:
-            pass
-        data.append({'id': u.id, 'username': u.username, 'points': float(getattr(u, 'lb_points', 0.0) or 0.0),
-                     'records': int(getattr(u, 'lb_records', 0) or 0), 'clan_id': clan_id, 'clan_name': clan_name, 'list': list_type})
-    return jsonify({'users': data})
-
-
-@leaderboard_bp.route('/api/leaderboard/clans')
-def api_leaderboard_clans():
-    from blueprints.api import _api_auth
-    _, auth_err = _api_auth()
-    if auth_err:
-        return auth_err
-    sort_by = request.args.get('sort', 'points')
-    filter_device = request.args.get('device', '')
-    filter_status = request.args.get('status', '')
-    list_type = (request.args.get('list') or 'main').strip().lower()
-    _users, clans, _view, list_type = leaderboard_rows('clans', list_type, sort_by, filter_device, filter_status)
-    data = []
-    for c in clans:
-        try:
-            member_count = len(list(c.members or []))
-        except Exception:
-            member_count = 0
-        data.append({'id': c.id, 'name': c.name, 'points': float(getattr(c, 'lb_points', 0.0) or 0.0),
-                     'records': int(getattr(c, 'lb_records', 0) or 0), 'member_count': member_count, 'list': list_type})
-    return jsonify({'clans': data})
