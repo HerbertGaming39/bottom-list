@@ -1019,9 +1019,14 @@ def roulette_room_config():
             value = _clean_game(payload.get('game'))
             if _clean_game(room.get('game')) != value:
                 room['game'] = value
+                # A different game starts over: gun lives, rounds and results
+                # from the old mode must not follow it into the new one.
                 room['gun'] = {}
                 room['last_level_id'] = None
                 room['player_state'] = {}
+                room['current_round'] = 0
+                room['results'] = []
+                room['target_percent'] = 100 if _clean_mode(room.get('mode')) == 'beat' else 0
         if 'lives' in payload:
             lives = _to_int(payload.get('lives'), int(room.get('lives') or DEFAULT_LIVES), 1, 10)
             if int(room.get('lives') or 0) != lives:

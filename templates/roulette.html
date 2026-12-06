@@ -709,8 +709,11 @@ function syncControls() {
 async function fetchSoloPool() {
   if (!IS_AUTH) { pool = []; buildTrack(); return; }
   const res = await fetch(`/api/roulette/pool?${soloQuery()}`);
+  if (!res.ok) return;
   const data = await res.json();
-  pool = data.levels || [];
+  // A failed refresh must not wipe the wheel the player is looking at.
+  if (!data || !Array.isArray(data.levels)) return;
+  pool = data.levels;
   selectedPoolChanged();
 }
 
@@ -736,6 +739,9 @@ function adoptRoom(data) {
   adoptPlayerId(data);
   room = data;
   roomCode = data.code;
+  // The owner can switch game mid-room, so repaint the gun panel from the room
+  // just adopted; otherwise classic keeps the previous gun lives on screen.
+  renderGun();
   if (data.game === 'gun') {
     if (wheelStage) wheelStage.classList.add('hidden');
     myLevel = null;
@@ -747,7 +753,6 @@ function adoptRoom(data) {
     renderPlayers(data.players || []);
     renderResults(data.results || []);
     syncRoomUi();
-    renderGun();
     syncControls();
     return;
   }
@@ -1313,9 +1318,24 @@ async function joinRoom(codeRaw) {
   refreshPublicRooms();
 }
 
+// A dropped request or a rate-limit page must not leave the wheel stuck, so
+// the click always ends by putting the controls back in a usable state.
 async function spin() {
+  try {
+    await spinOnce();
+  } catch (e) {
+    gameStatusEl.textContent = 'The spin did not go through. Try again in a moment.';
+  } finally {
+    syncControls();
+  }
+}
+
+async function spinOnce() {
   if (!IS_AUTH) { gameStatusEl.textContent = 'Log in to spin.'; return; }
   unlockGunSound();
+  // A previous failure message should not linger over a fresh spin. In a room
+  // this line holds the room summary, so only clear it in single-player.
+  if (!inRoom()) gameStatusEl.textContent = '';
   if (!ready && !inRoom()) await fetchSoloPool();
   spinBtn.disabled = true;
   skipBtn.disabled = true;
@@ -1395,6 +1415,16 @@ async function spin() {
 }
 
 async function skip() {
+  try {
+    await skipOnce();
+  } catch (e) {
+    gameStatusEl.textContent = 'The skip did not go through. Try again in a moment.';
+  } finally {
+    syncControls();
+  }
+}
+
+async function skipOnce() {
   if (!chosen) return;
   skipBtn.disabled = true;
   if (inRoom()) {
