@@ -1482,7 +1482,6 @@ def admin_maintenance():
 
     elif action == 'backfill_bcoins':
         try:
-            from models import User, Record, Level
             total = 0
             users = User.query.all()
             for u in users:
