@@ -401,6 +401,8 @@ let ready = false;
 let currentSpeed = 'normal';
 let isCollapsed = false;
 let isAnimating = false;
+let animToken = 0;
+let animEndHandler = null;
 let pendingRebuild = false;
 let room = null;
 let roomCode = null;
@@ -561,28 +563,55 @@ function buildTrack() {
 }
 
 function animateWheel(level, done) {
-  const fallback = () => { showChosen(level); done(); };
+  const token = ++animToken;
+  if (animEndHandler) {
+    track.removeEventListener('transitionend', animEndHandler);
+    animEndHandler = null;
+  }
+  let guard = null;
+  // Reveal only when the wheel has actually stopped: the poll and a second
+  // click must not print the level while the track is still moving.
+  const finish = () => {
+    if (token !== animToken) return;
+    if (guard) clearTimeout(guard);
+    if (animEndHandler === onEnd) animEndHandler = null;
+    track.removeEventListener('transitionend', onEnd);
+    showChosen(level);
+    isAnimating = false;
+    done();
+    if (pendingRebuild) { pendingRebuild = false; buildTrack(); }
+    syncControls();
+  };
+  const onEnd = (e) => {
+    if (e.target === track && e.propertyName === 'transform') finish();
+  };
+  const fallback = () => {
+    if (guard) clearTimeout(guard);
+    isAnimating = false;
+    showChosen(level);
+    done();
+  };
   if (!level) return fallback();
   const canAnimate = pool.length >= 2 && !isCollapsed && track.parentElement.clientWidth > 0 && ready;
   if (!canAnimate) return fallback();
   const baseIdx = pool.findIndex(lv => String(lv.id) === String(level.id));
   if (baseIdx < 0) return fallback();
-  track.style.transition = 'none';
-  track.style.transform = 'translateX(0px)';
   const loops = 6;
   const finalIdx = baseIdx + loops * pool.length;
   const center = track.parentElement.clientWidth / 2 - itemWidth.card / 2;
   const target = Math.round(finalIdx * itemWidth.step - center);
   const duration = spinDurationMs();
+  track.style.transition = 'none';
+  track.style.transform = 'translateX(0px)';
+  void track.offsetWidth;
   isAnimating = true;
+  chosenEl.textContent = '';
+  goalEl.textContent = '';
+  animEndHandler = onEnd;
+  track.addEventListener('transitionend', onEnd);
   track.style.transition = `transform ${duration}ms cubic-bezier(0.1, 0.7, 0, 1)`;
   track.style.transform = `translateX(-${target}px)`;
-  setTimeout(() => {
-    showChosen(level);
-    isAnimating = false;
-    done();
-    if (pendingRebuild) { pendingRebuild = false; buildTrack(); }
-  }, duration);
+  guard = setTimeout(finish, duration + 150);
 }
 
 function showChosen(level) {
@@ -619,11 +648,11 @@ function syncControls() {
   }
   const loggedIn = IS_AUTH;
   if (inRoom()) {
-    spinBtn.disabled = !canSpinRoom();
-    skipBtn.disabled = !(canSpinRoom() && chosen);
+    spinBtn.disabled = !canSpinRoom() || isAnimating;
+    skipBtn.disabled = !(canSpinRoom() && chosen) || isAnimating;
   } else {
-    spinBtn.disabled = !loggedIn || !pool.length;
-    skipBtn.disabled = !(loggedIn && chosen);
+    spinBtn.disabled = !loggedIn || !pool.length || isAnimating;
+    skipBtn.disabled = !(loggedIn && chosen) || isAnimating;
   }
   for (const input of [categoryFilter, verifiedFilter, topMinInput, topMaxInput, speedControl]) {
     if (input) input.disabled = inRoom();
@@ -646,8 +675,12 @@ function selectedPoolChanged() {
 
 async function loadRoomState() {
   if (!inRoom()) return null;
+  const code = roomCode;
   const res = await fetch(`/api/roulette/room/state?${roomQuery()}`);
   const data = await res.json();
+  // Ignore a response that arrives after leaving (or switching) the room,
+  // otherwise it silently re-adopts the old room and pops the result modal.
+  if (!inRoom() || roomCode !== code) return null;
   if (data.error) return data;
   adoptRoom(data);
   return data;
@@ -687,7 +720,7 @@ function adoptRoom(data) {
   syncRoomUi();
   if (nextLevel && String(nextLevel.id) !== String(prevId)) {
     animateWheel(nextLevel, () => promptForResult(nextLevel, myRound, myTarget));
-  } else if (nextLevel) {
+  } else if (nextLevel && !isAnimating) {
     chosenEl.textContent = `Chosen: ${levelLabel(nextLevel)}`;
     goalEl.textContent = currentGoal(nextLevel);
     openLink.href = `/level/${nextLevel.id}`;
@@ -697,7 +730,7 @@ function adoptRoom(data) {
 }
 
 function promptForResult(level, roundNo, target) {
-  if (!room) return;
+  if (!room || !inRoom() || !level) return;
   const key = `${level.id}:${roundNo}:${playerId}`;
   if (promptedKey === key) return;
   promptedKey = key;
@@ -1144,6 +1177,9 @@ function leaveLocalRoom() {
   chosen = null;
   pendingPrompt = null;
   promptedKey = '';
+  animToken++;
+  isAnimating = false;
+  closeResultModal();
   chosenEl.textContent = '';
   goalEl.textContent = '';
   openLink.href = '#';
@@ -1299,7 +1335,6 @@ async function spin() {
     syncControls();
     return;
   }
-  spinBtn.disabled = false;
   const level = data.level;
   animateWheel(level, async () => {
     if (solo.noRepeat) {
