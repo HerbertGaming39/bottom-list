@@ -6,128 +6,69 @@
     <div class="text-sm text-gray-400">Spin a random level. Create a room to play with friends.</div>
   </div>
 
-  <div class="glass-panel p-6 rounded-lg max-w-6xl mx-auto mt-6">
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div class="lg:col-span-2">
-        <div class="relative h-32 overflow-hidden rounded bg-slate-900 border border-slate-800">
-          <div class="absolute inset-y-0 left-1/2 w-0.5 bg-purple-500 z-10"></div>
-          <div id="track" class="flex items-center gap-3 will-change-transform" style="transform: translateX(0)"></div>
-          <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-900/90 via-transparent to-slate-900/90"></div>
-        </div>
+  <style>
+    @keyframes rr-kick {
+      0% { transform: translateX(0) rotate(0deg); }
+      18% { transform: translateX(-18px) rotate(-7deg); }
+      45% { transform: translateX(5px) rotate(2deg); }
+      100% { transform: translateX(0) rotate(0deg); }
+    }
+    #rr-gun-img.rr-recoil { animation: rr-kick 320ms ease-out; }
+    @keyframes rr-flash-pop {
+      0% { opacity: 0; transform: translate(-50%,-50%) scale(0.35); }
+      22% { opacity: 1; transform: translate(-50%,-50%) scale(1.15); }
+      100% { opacity: 0; transform: translate(-50%,-50%) scale(1.6); }
+    }
+    #rr-flash.rr-flash { animation: rr-flash-pop 300ms ease-out; }
+    @keyframes rr-shake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-6px, 3px); }
+      40% { transform: translate(5px, -4px); }
+      60% { transform: translate(-4px, -2px); }
+      80% { transform: translate(3px, 3px); }
+    }
+    .rr-shake { animation: rr-shake 280ms ease-in-out; }
+    @keyframes rr-hit {
+      0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.9); }
+      100% { box-shadow: 0 0 0 18px rgba(239,68,68,0); }
+    }
+    .rr-hit { animation: rr-hit 800ms ease-out; }
+  </style>
 
-        <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
-          <button id="spin" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-6 py-3 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none">Spin</button>
-          <button id="skip" class="bg-red-600 hover:bg-red-700 text-white font-semibold px-6 py-3 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none" disabled>Skip This Level</button>
-          <a id="open" href="#" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-3 rounded transition-colors pointer-events-none opacity-50">Open Level</a>
-          <button id="collapse-btn" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-6 py-3 rounded transition-colors">Collapse</button>
-        </div>
+  <div class="max-w-6xl mx-auto mt-8 space-y-6">
 
-        <div class="mt-4 glass-panel p-4 rounded-lg">
-          <div class="flex items-center justify-between gap-3">
-            <div class="text-sm text-gray-300 font-semibold">Chosen</div>
-            <button id="reopen-result" class="hidden bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded transition-colors">Submit result</button>
-          </div>
-          <div id="chosen" class="mt-2 text-gray-200 text-sm sm:text-base break-words"></div>
-          <div id="goal" class="mt-1 text-xs text-purple-300"></div>
-        </div>
+    <section id="wheel-stage" class="glass-panel p-5 sm:p-6 rounded-lg">
+      <div class="mb-4">
+        <h2 class="text-base sm:text-lg font-semibold text-white">Wheel</h2>
       </div>
 
-      <div class="space-y-4">
-        <div class="glass-panel p-4 rounded-lg">
-          <div class="text-sm text-gray-300 font-semibold mb-3">Filters</div>
-          <div class="grid grid-cols-2 gap-3">
-            <label class="text-xs text-gray-400">Speed
-              <select id="speed-control" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
-                <option value="slow">Slow</option>
-                <option value="normal" selected>Normal</option>
-                <option value="fast">Fast</option>
-              </select>
-            </label>
-            <label class="text-xs text-gray-400">List
-              <select id="category-filter" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
-                <option value="all">All levels</option>
-                <option value="main">Main</option>
-                <option value="challenge">Challenge</option>
-                <option value="platformer">Platformer</option>
-              </select>
-            </label>
-            <label class="text-xs text-gray-400">Verified
-              <select id="verified-filter" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
-                <option value="verified" selected>Verified only</option>
-                <option value="unverified">Unverified only</option>
-                <option value="both">Both</option>
-              </select>
-            </label>
-            <div class="text-xs text-gray-400">Top range
-              <div class="mt-1 flex items-center gap-1">
-                <input id="top-min" type="number" min="0" step="1" placeholder="min" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-sm">
-                <span class="text-gray-500">-</span>
-                <input id="top-max" type="number" min="0" step="1" placeholder="max" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-sm">
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-4 flex items-center justify-between gap-3">
-            <label class="text-sm text-gray-300 flex items-center gap-2">
-              <input id="no-repeat" type="checkbox" class="h-4 w-4 accent-purple-600">
-              Don’t repeat
-            </label>
-            <button id="reset-roulette" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded transition-colors">Reset</button>
-          </div>
-        </div>
-
-        <div class="glass-panel p-4 rounded-lg">
-          <div class="text-sm text-gray-300 font-semibold mb-3">Multiplayer</div>
-          <div class="grid grid-cols-2 gap-3">
-            <button id="room-create" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-2 rounded transition-colors">Create</button>
-            <button id="room-join" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-3 py-2 rounded transition-colors">Join</button>
-            <input id="room-code" type="text" maxlength="6" placeholder="ROOM CODE" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white uppercase w-full text-center">
-            <button id="room-leave" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none" disabled>Leave</button>
-          </div>
-          <div class="mt-3">
-            <input id="player-name" type="text" maxlength="32" placeholder="NAME" class="bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white w-full text-center">
-          </div>
-          <div class="mt-3">
-            <div id="room-status" class="text-sm text-gray-300">Single-player</div>
-            <div id="game-status" class="text-xs text-gray-500 mt-1"></div>
-          </div>
-        </div>
+      <div class="relative h-40 sm:h-48 overflow-hidden rounded-lg bg-slate-900 border border-slate-800">
+        <div class="absolute inset-y-0 left-1/2 w-0.5 bg-purple-500 z-10 shadow-[0_0_14px_rgba(168,85,247,0.9)]"></div>
+        <div id="track" class="flex h-full items-center gap-3 will-change-transform" style="transform: translateX(0)"></div>
+        <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-slate-900/90 via-transparent to-slate-900/90"></div>
       </div>
-    </div>
 
-    <style>
-      @keyframes rr-kick {
-        0% { transform: translateX(0) rotate(0deg); }
-        18% { transform: translateX(-18px) rotate(-7deg); }
-        45% { transform: translateX(5px) rotate(2deg); }
-        100% { transform: translateX(0) rotate(0deg); }
-      }
-      #rr-gun-img.rr-recoil { animation: rr-kick 320ms ease-out; }
-      @keyframes rr-flash-pop {
-        0% { opacity: 0; transform: translate(-50%,-50%) scale(0.35); }
-        22% { opacity: 1; transform: translate(-50%,-50%) scale(1.15); }
-        100% { opacity: 0; transform: translate(-50%,-50%) scale(1.6); }
-      }
-      #rr-flash.rr-flash { animation: rr-flash-pop 300ms ease-out; }
-      @keyframes rr-shake {
-        0%, 100% { transform: translate(0, 0); }
-        20% { transform: translate(-6px, 3px); }
-        40% { transform: translate(5px, -4px); }
-        60% { transform: translate(-4px, -2px); }
-        80% { transform: translate(3px, 3px); }
-      }
-      .rr-shake { animation: rr-shake 280ms ease-in-out; }
-      @keyframes rr-hit {
-        0% { box-shadow: 0 0 0 0 rgba(239,68,68,0.9); }
-        100% { box-shadow: 0 0 0 18px rgba(239,68,68,0); }
-      }
-      .rr-hit { animation: rr-hit 800ms ease-out; }
-    </style>
+      <div class="mt-4 flex flex-wrap items-center justify-center gap-3">
+        <button id="spin" class="w-full sm:w-auto bg-purple-600 hover:bg-purple-700 text-white font-semibold px-8 py-3 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none">Spin</button>
+        <button id="skip" class="flex-1 sm:flex-none bg-red-600 hover:bg-red-700 text-white font-semibold px-5 py-3 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none" disabled>Skip This Level</button>
+        <a id="open" href="#" class="flex-1 sm:flex-none text-center bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-3 rounded transition-colors pointer-events-none opacity-50">Open Level</a>
+        <button id="collapse-btn" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-5 py-3 rounded transition-colors">Collapse</button>
+      </div>
 
-    <div id="gun-wrap" class="mt-4 hidden">
-      <div class="glass-panel p-4 rounded-lg">
-        <div class="flex items-center justify-between mb-2">
-          <div class="text-sm text-gray-300 font-semibold">Gun Game</div>
+      <div class="mt-4 rounded-lg bg-slate-900/70 border border-slate-700/70 p-4">
+        <div class="flex items-center justify-between gap-3">
+          <div class="text-xs uppercase tracking-wider text-gray-400">Chosen level</div>
+          <button id="reopen-result" class="hidden bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded transition-colors">Submit result</button>
+        </div>
+        <div id="chosen" class="mt-1.5 min-h-[1.5rem] text-gray-100 text-sm sm:text-base break-words"></div>
+        <div id="goal" class="mt-1 text-xs text-purple-300"></div>
+      </div>
+    </section>
+
+    <div id="gun-wrap" class="hidden">
+      <div class="glass-panel p-5 sm:p-6 rounded-lg">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base sm:text-lg font-semibold text-white">Gun Game</h2>
           <div id="rr-status" class="text-xs text-gray-400"></div>
         </div>
         <div class="relative mx-auto" style="width:min(92vw,420px);height:min(92vw,420px)">
@@ -138,8 +79,8 @@
             <div id="rr-flash" class="absolute w-16 h-16 rounded-full pointer-events-none" style="left:100%;top:50%;transform:translate(-50%,-50%);opacity:0;background:radial-gradient(circle, rgba(255,242,160,0.95) 0%, rgba(255,150,40,0.8) 38%, rgba(255,80,0,0) 70%);"></div>
           </div>
         </div>
-        <div id="rr-shot" class="text-center text-sm text-gray-200 mt-2"></div>
-        <div class="mt-3 flex flex-wrap gap-2 justify-center items-center">
+        <div id="rr-shot" class="text-center text-sm text-gray-200 mt-3"></div>
+        <div class="mt-4 flex flex-wrap gap-2 justify-center items-center">
           <button id="rr-spin" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-5 py-2.5 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none">Spin the gun</button>
           <button id="rr-again" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 rounded transition-colors">Play again</button>
           <input id="rr-percent" type="number" min="0" max="100" step="0.1" placeholder="%" class="hidden w-24 bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-center">
@@ -154,34 +95,113 @@
       </div>
     </div>
 
-    <div id="single-settings" class="mt-4">
-      <div class="glass-panel p-4 rounded-lg text-left">
-        <div class="text-sm text-gray-300 font-semibold mb-3">Single-player Tags</div>
-        <div id="single-tags" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"></div>
-      </div>
-    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
 
-    <div id="players-wrap" class="mt-4 hidden">
-      <div class="glass-panel p-4 rounded-lg text-left">
-        <div class="text-sm text-gray-300 font-semibold mb-3">Players</div>
-        <div id="players" class="text-sm text-gray-200 flex flex-wrap gap-2"></div>
-      </div>
-    </div>
-
-    <div id="public-rooms-wrap" class="mt-4">
-      <div class="glass-panel p-4 rounded-lg text-left">
-        <div class="flex items-center justify-between mb-3">
-          <div class="text-sm text-gray-300 font-semibold">Public Rooms</div>
-          <button id="refresh-public-rooms" class="bg-slate-700 hover:bg-slate-600 text-white text-xs px-3 py-1 rounded">Refresh</button>
+      <section class="glass-panel p-5 rounded-lg">
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <h2 class="text-base font-semibold text-white">Play settings</h2>
+          <button id="reset-roulette" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold text-xs px-3 py-1.5 rounded transition-colors">Reset</button>
         </div>
-        <div id="public-rooms" class="space-y-2 text-sm text-gray-200"></div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <label class="text-xs text-gray-400">Speed
+            <select id="speed-control" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
+              <option value="slow">Slow</option>
+              <option value="normal" selected>Normal</option>
+              <option value="fast">Fast</option>
+            </select>
+          </label>
+          <label class="text-xs text-gray-400">List
+            <select id="category-filter" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
+              <option value="all">All levels</option>
+              <option value="main">Main</option>
+              <option value="challenge">Challenge</option>
+              <option value="platformer">Platformer</option>
+            </select>
+          </label>
+          <label class="text-xs text-gray-400">Verified
+            <select id="verified-filter" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white text-sm">
+              <option value="verified" selected>Verified only</option>
+              <option value="unverified">Unverified only</option>
+              <option value="both">Both</option>
+            </select>
+          </label>
+          <div class="text-xs text-gray-400">Top range
+            <div class="mt-1 flex items-center gap-1">
+              <input id="top-min" type="number" min="0" step="1" placeholder="min" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-sm">
+              <span class="text-gray-500">-</span>
+              <input id="top-max" type="number" min="0" step="1" placeholder="max" class="w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white text-sm">
+            </div>
+          </div>
+        </div>
+
+        <label class="mt-4 flex items-center gap-2 text-sm text-gray-300">
+          <input id="no-repeat" type="checkbox" class="h-4 w-4 accent-purple-600">
+          Don’t repeat
+        </label>
+
+        <div id="single-settings" class="mt-5 pt-4 border-t border-slate-700/60">
+          <div class="text-xs uppercase tracking-wider text-gray-400 mb-2">Level tags</div>
+          <div id="single-tags" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+        </div>
+      </section>
+
+      <div class="space-y-6">
+
+        <section class="glass-panel p-5 rounded-lg">
+          <div class="flex items-center justify-between gap-3 mb-4">
+            <h2 class="text-base font-semibold text-white">Room</h2>
+            <span id="room-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-gray-300">Single-player</span>
+          </div>
+
+          <label class="block text-xs text-gray-400">Your name
+            <input id="player-name" type="text" maxlength="32" placeholder="NAME" class="mt-1.5 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white">
+          </label>
+
+          <div class="mt-3 flex gap-2">
+            <input id="room-code" type="text" maxlength="6" placeholder="ROOM CODE" class="flex-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white uppercase text-center">
+            <button id="room-join" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded transition-colors">Join</button>
+          </div>
+
+          <div class="mt-3 grid grid-cols-2 gap-3">
+            <button id="room-create" class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-2 rounded transition-colors">Create room</button>
+            <button id="room-leave" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded transition-colors disabled:opacity-50 disabled:pointer-events-none" disabled>Leave room</button>
+          </div>
+
+          <div class="mt-3">
+            <div class="text-xs text-gray-500">Create room uses your Play settings.</div>
+            <div id="game-status" class="text-xs text-gray-500 mt-1"></div>
+          </div>
+        </section>
+
+        <div id="players-wrap" class="hidden">
+          <div class="glass-panel p-5 rounded-lg">
+            <div class="text-xs uppercase tracking-wider text-gray-400 mb-2">Players</div>
+            <div id="players" class="text-sm text-gray-200 flex flex-wrap gap-2"></div>
+          </div>
+        </div>
+
+        <div id="public-rooms-wrap">
+          <div class="glass-panel p-5 rounded-lg">
+            <div class="flex items-center justify-between mb-3">
+              <div class="text-xs uppercase tracking-wider text-gray-400">Public rooms</div>
+              <button id="refresh-public-rooms" class="bg-slate-700 hover:bg-slate-600 text-white text-xs px-3 py-1 rounded">Refresh</button>
+            </div>
+            <div id="public-rooms" class="space-y-2 text-sm text-gray-200"></div>
+          </div>
+        </div>
+
       </div>
     </div>
 
-    <div id="room-settings" class="mt-4 hidden">
-      <div class="glass-panel p-4 rounded-lg text-left">
-        <div class="text-sm text-gray-300 font-semibold mb-3">Room Settings (Owner)</div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+    <div id="room-settings" class="hidden">
+      <div class="glass-panel p-5 sm:p-6 rounded-lg">
+        <div class="flex items-center justify-between gap-3 mb-4">
+          <h2 class="text-base sm:text-lg font-semibold text-white">Room settings</h2>
+          <span class="text-xs text-gray-500">Owner only</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <label class="text-sm text-gray-300">List
             <select id="room-list-type" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white">
               <option value="all">All</option>
@@ -229,7 +249,7 @@
           <label class="text-sm text-gray-300">Max attempts
             <input id="max-attempts" type="number" min="1" max="50" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white" value="10">
           </label>
-          <div class="flex flex-col justify-end gap-2">
+          <div class="col-span-2 sm:col-span-3 flex flex-wrap gap-x-5 gap-y-2 pt-1">
             <label class="text-sm text-gray-300 flex items-center gap-2">
               <input id="room-public" type="checkbox" class="h-4 w-4 accent-purple-600">
               Public room
@@ -248,22 +268,24 @@
             </label>
           </div>
         </div>
-        <div class="mt-3 flex flex-wrap gap-2">
+
+        <div class="mt-4 flex flex-wrap gap-2">
           <button id="save-room-settings" class="bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-2 rounded">Save</button>
           <button id="close-room" class="bg-red-700 hover:bg-red-800 text-white text-sm px-3 py-2 rounded">Close room</button>
         </div>
         <div class="mt-2 text-xs text-gray-500">“Everyone gets their own level” gives every player a separate spin each round, and no two players get the same level in a round.</div>
-        <div class="mt-4">
-          <div class="text-sm text-gray-300 mb-2">Tags</div>
+
+        <div class="mt-5 pt-4 border-t border-slate-700/60">
+          <div class="text-xs uppercase tracking-wider text-gray-400 mb-2">Room tags</div>
           <div id="room-tags" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2"></div>
         </div>
       </div>
     </div>
 
-    <div id="results-wrap" class="mt-6 hidden">
-      <div class="glass-panel p-4 rounded-lg text-left">
+    <div id="results-wrap" class="hidden">
+      <div class="glass-panel p-5 sm:p-6 rounded-lg">
         <div class="flex items-center justify-between gap-3 mb-3">
-          <div class="text-sm text-gray-300 font-semibold">Results</div>
+          <h2 class="text-base sm:text-lg font-semibold text-white">Results</h2>
           <div class="flex items-center gap-2">
             <button id="play-again" class="hidden bg-purple-600 hover:bg-purple-700 text-white text-xs px-3 py-1.5 rounded">Play again</button>
             <div id="winner" class="text-xs text-yellow-300"></div>
@@ -272,12 +294,13 @@
         <div id="results" class="space-y-2"></div>
       </div>
     </div>
+
   </div>
 </div>
 
-<div id="result-modal" class="fixed inset-0 hidden items-center justify-center z-50">
+<div id="result-modal" class="fixed inset-0 hidden items-center justify-center z-50 p-4">
   <div id="result-backdrop" class="absolute inset-0 bg-black/70"></div>
-  <div class="relative glass-panel p-6 rounded-lg w-[95%] max-w-lg text-left">
+  <div class="relative glass-panel p-6 rounded-lg w-full max-w-lg text-left max-h-[90vh] overflow-y-auto">
     <div class="text-xl font-bold text-white">Submit attempt</div>
     <div id="result-level" class="text-sm text-gray-300 mt-1"></div>
     <div id="result-goal" class="text-xs text-purple-300 mt-1"></div>
@@ -354,6 +377,7 @@ const roomGameSelect = el('room-game');
 const roomLivesInput = el('room-lives');
 const roomApproveInput = el('room-approve');
 const gunWrap = el('gun-wrap');
+const wheelStage = el('wheel-stage');
 const rrPlayers = el('rr-players');
 const rrGun = el('rr-gun');
 const rrStatus = el('rr-status');
@@ -690,6 +714,7 @@ function adoptRoom(data) {
   room = data;
   roomCode = data.code;
   if (data.game === 'gun') {
+    if (wheelStage) wheelStage.classList.add('hidden');
     myLevel = null;
     chosen = null;
     chosenEl.textContent = '';
@@ -703,6 +728,7 @@ function adoptRoom(data) {
     syncControls();
     return;
   }
+  if (wheelStage) wheelStage.classList.remove('hidden');
   // Shared rooms put the round's level in last_level; split rooms in my_level.
   const nextLevel = data.level || data.my_level || (data.split_spins ? null : data.last_level) || null;
   const prevId = myLevel ? myLevel.id : null;
@@ -1187,6 +1213,7 @@ function leaveLocalRoom() {
   skipBtn.disabled = true;
   resultsEl.innerHTML = '';
   winnerEl.textContent = '';
+  if (wheelStage) wheelStage.classList.remove('hidden');
   setRoomUi(false);
   try { sessionStorage.removeItem('roulette_room'); } catch (e) {}
   fetchSoloPool();
