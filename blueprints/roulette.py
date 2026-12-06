@@ -203,7 +203,18 @@ def _request_player(payload_player_id, payload_player_name):
             return f"user:{int(getattr(current_user, 'id', 0) or 0)}", str(getattr(current_user, 'username', '') or '')
     except Exception:
         pass
-    return (payload_player_id or '').strip()[:64], (payload_player_name or '').strip()[:32]
+    # Guest identity is minted and kept server-side. It used to come from the
+    # payload, so anyone in a room could re-join under another guest's id and
+    # act as them (spin, kick, reconfigure or own the room).
+    pid = (session.get('roulette_guest_id') or '').strip()
+    if not pid.startswith('guest:'):
+        pid = 'guest:' + secrets.token_hex(16)
+        session['roulette_guest_id'] = pid
+    supplied_name = (payload_player_name or '').strip()[:32]
+    if supplied_name:
+        session['roulette_guest_name'] = supplied_name
+    name = supplied_name or (session.get('roulette_guest_name') or 'Guest')
+    return pid, name
 
 
 def _new_room_code():
@@ -216,7 +227,12 @@ def _new_room_code():
 
 def _is_staff():
     try:
-        return bool(getattr(current_user, 'is_authenticated', False)) and getattr(current_user, 'rank', '') in ('mod', 'elder_moderator', 'admin')
+        if not getattr(current_user, 'is_authenticated', False):
+            return False
+        # Use the shared rank helper: the raw rank column ignores is_admin and
+        # any rank_permissions configuration.
+        from auxiliary.settings_helpers import get_user_rank
+        return get_user_rank(current_user) in ('mod', 'elder_moderator', 'admin')
     except Exception:
         return False
 
@@ -468,6 +484,9 @@ def _room_state_dict(code, room, player_id=None):
     my_target = int(mine.get('target') or 0) if split_spins else int(room.get('target_percent') or 0)
     return {
         'code': code,
+        # The server is authoritative for guest identity; the page adopts this
+        # id on the first response and uses it for ownership checks.
+        'player_id': player_id or '',
         'category': room.get('category') or 'all',
         'verified_mode': room.get('verified_mode') or 'verified',
         'tags': list(room.get('tags') or []),

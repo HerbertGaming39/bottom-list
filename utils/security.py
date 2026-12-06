@@ -104,11 +104,15 @@ def rate_limited(bucket: str, limit: int, window_seconds: int) -> bool:
     key = f'{bucket}:{client_ip()}'
     with _RATE_LIMIT_LOCK:
         if len(_RATE_LIMIT) > _RATE_LIMIT_MAX_KEYS:
-            # Evict expired entries wholesale when the table grows too large.
-            for k in [k for k, v in _RATE_LIMIT.items() if not v or (now - v[-1]) >= window_seconds][:len(_RATE_LIMIT) // 2]:
+            # Drop expired buckets, then evict the least recently used ones.
+            # Never clear() the table: that reset every counter at once, which
+            # an address-rotating client could trigger deliberately.
+            for k in [k for k, v in list(_RATE_LIMIT.items())
+                      if not v or (now - v[-1]) >= window_seconds]:
                 _RATE_LIMIT.pop(k, None)
-            if len(_RATE_LIMIT) > _RATE_LIMIT_MAX_KEYS:
-                _RATE_LIMIT.clear()
+            while len(_RATE_LIMIT) > _RATE_LIMIT_MAX_KEYS:
+                oldest = min(_RATE_LIMIT, key=lambda k: (_RATE_LIMIT[k] or [0])[-1])
+                _RATE_LIMIT.pop(oldest, None)
         hits = [t for t in (_RATE_LIMIT.get(key) or []) if (now - t) < window_seconds]
         if len(hits) >= limit:
             _RATE_LIMIT[key] = hits
@@ -128,8 +132,40 @@ def get_csrf_token() -> str:
     return token
 
 
+# Methods that never mutate state. Everything else must carry a CSRF token,
+# so a route accidentally declared without methods=['POST'] still cannot be
+# driven cross-site.
+_SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS', 'TRACE')
+
+
+def _safe_redirect_target(raw: str, fallback: str = '') -> str:
+    """Return a same-origin path from an attacker-controlled URL, or fallback.
+
+    Rejects protocol-relative targets (//host, /\\host), absolute URLs on
+    another host, and any control characters (tab and newline in a Location
+    header become protocol-relative or raise ValueError).
+    """
+    nxt = (raw or '').strip()
+    if not nxt:
+        return fallback
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in nxt):
+        return fallback
+    if nxt.startswith('/'):
+        if nxt[1:2] in ('/', '\\'):
+            return fallback
+        return nxt
+    try:
+        parsed = urllib.parse.urlparse(nxt)
+    except Exception:
+        return fallback
+    if parsed.scheme in ('http', 'https') and parsed.netloc.lower() == (request.host or '').lower():
+        path = parsed.path or '/'
+        return f'{path}?{parsed.query}' if parsed.query else path
+    return fallback
+
+
 def validate_csrf() -> bool:
-    if request.method in ('GET', 'HEAD', 'OPTIONS', 'TRACE'):
+    if request.method in _SAFE_METHODS:
         return True
     if request.path.startswith('/api/'):
         # API calls are JSON/multipart from our own pages. Browsers send Origin
@@ -164,11 +200,12 @@ def validate_csrf() -> bool:
 
 def enforce_csrf():
     """Call as a before_request hook."""
-    if request.method == 'POST':
+    if request.method not in _SAFE_METHODS:
         if not validate_csrf():
             try:
                 flash('Security check failed. Please refresh the page and try again.', 'danger')
-                return redirect(request.referrer or url_for('main.home'))
+                # Never redirect to a raw Referer value: it is attacker-set.
+                return redirect(_safe_redirect_target(request.referrer, url_for('main.home')))
             except Exception:
                 abort(403)
 
@@ -415,21 +452,29 @@ def _totp_code(secret: str, counter: int) -> str:
     code = (_struct.unpack('>I', digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1_000_000
     return f'{code:06d}'
 
-def totp_verify(secret: str, code: str, window: int = 1) -> bool:
-    """Verify a 6-digit code; allows +/- `window` 30s steps for clock drift."""
+def totp_verify_counter(secret: str, code: str, window: int = 1):
+    """Return the matched 30s counter for a valid code, else None.
+
+    The counter is what callers persist to make codes single-use: accepting a
+    code and then rejecting any counter at or below the last accepted one
+    closes replay inside the +/-1 step drift window.
+    """
     if not secret or not (code or '').strip().isdigit() or len(code.strip()) != 6:
-        return False
+        return None
     import time as _time
     counter = int(_time.time()) // 30
     code = code.strip()
-    # constant-time-ish comparison across the drift window
-    ok = False
-    result = 0
+    matched = None
     for off in range(-window, window + 1):
         expected = _totp_code(secret, counter + off)
-        result |= _hmac.compare_digest(code, expected)
-    ok = bool(result)
-    return ok
+        if _hmac.compare_digest(code, expected):
+            matched = counter + off
+    return matched
+
+
+def totp_verify(secret: str, code: str, window: int = 1) -> bool:
+    """Verify a 6-digit code; allows +/- `window` 30s steps for clock drift."""
+    return totp_verify_counter(secret, code, window) is not None
 
 def totp_provisioning_uri(secret: str, account: str, issuer: str = 'The Bottom List') -> str:
     from urllib.parse import quote as _quote

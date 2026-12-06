@@ -350,7 +350,10 @@
                                     {% endfor %}
                                     <td>
                                         {% if row.get('id') %}
-                                        <a class="pma-link" href="{{ url_for('admin.admin_db_delete', model_name=selected, row_id=row['id']) }}" onclick="return confirm('Delete {{ selected }} #{{ row['id'] }}?')">Delete</a>
+                                        <form action="{{ url_for('admin.admin_db_delete', model_name=selected, row_id=row['id']) }}" method="POST" class="inline" onsubmit="return confirm('Delete {{ selected }} #{{ row['id'] }}?')">
+                                            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                            <button type="submit" class="pma-link">Delete</button>
+                                        </form>
                                         {% endif %}
                                     </td>
                                 </tr>

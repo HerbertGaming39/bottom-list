@@ -459,7 +459,7 @@ def edit_level(level_id):
     return render_template('edit_level.html', level=level)
 
 
-@admin_bp.route('/admin/delete_level/<int:level_id>')
+@admin_bp.route('/admin/delete_level/<int:level_id>', methods=['POST'])
 @login_required
 def delete_level(level_id):
     _require_perm('manage_levels')
@@ -550,11 +550,48 @@ def auto_number_levels():
 
 # ── Record moderation ─────────────────────────────────────────────────────────
 
-@admin_bp.route('/admin/approve_record/<int:record_id>')
+def _award_record_bcoins(record, level):
+    """Pay a record's bcoin reward exactly once.
+
+    Points are recomputed from approved records, but bcoins are a stored
+    counter. Without the marker, approve -> reject -> approve paid the owner
+    again on every pass, and reapprove_record paid on every request.
+    """
+    if not level or record.bcoins_paid_at is not None:
+        return 0
+    user = db.session.get(User, record.user_id)
+    if not user:
+        return 0
+    amt = max(1, int(float(level.points_reward or 0) / 2))
+    user.bcoins = (user.bcoins or 0) + amt
+    user.total_bcoins_earned = (user.total_bcoins_earned or 0) + amt
+    record.bcoins_paid_at = datetime.utcnow()
+    db.session.commit()
+    return amt
+
+
+def _refuse_self_approval(record_or_sub, kind='record'):
+    """Separation of duties: nobody reviews their own submission."""
+    try:
+        own = int(record_or_sub.user_id) == int(current_user.id)
+    except Exception:
+        own = False
+    if not own:
+        return False
+    add_site_log('admin_action',
+                 f'{current_user.username} attempted to approve their own {kind} #{getattr(record_or_sub, "id", "?")}; refused.',
+                 actor_user_id=current_user.id)
+    flash(f'Another moderator must review your own {kind}.', 'danger')
+    return True
+
+
+@admin_bp.route('/admin/approve_record/<int:record_id>', methods=['POST'])
 @login_required
 def approve_record(record_id):
     _require_perm('moderate_records')
     record = Record.query.get_or_404(record_id)
+    if _refuse_self_approval(record):
+        return redirect(url_for('admin.admin_dashboard'))
     old_status = record.status
     record.status = 'approved'
     db.session.commit()
@@ -572,19 +609,13 @@ def approve_record(record_id):
                 pass
         send_discord_message(f'Proof approved by {current_user.username} for "{level.name if level else "level"}". Proof: {proof}', event_type='record_approved')
         add_site_log('points_change', f'{current_user.username} approved record for {record.user.username} on "{level.name if level else "level"}".', actor_user_id=current_user.id)
-        # Award bcoins for the beaten level
-        if level:
-            bcoin_amt = max(1, int(float(level.points_reward or 0) / 2))
-            user = db.session.get(User, record.user_id)
-            if user:
-                user.bcoins = (user.bcoins or 0) + bcoin_amt
-                user.total_bcoins_earned = (user.total_bcoins_earned or 0) + bcoin_amt
-                db.session.commit()
+        # Award bcoins for the beaten level (once per record)
+        _award_record_bcoins(record, level)
     flash('Record approved', 'success')
     return redirect(url_for('admin.admin_dashboard'))
 
 
-@admin_bp.route('/admin/reject_record/<int:record_id>')
+@admin_bp.route('/admin/reject_record/<int:record_id>', methods=['POST'])
 @login_required
 def reject_record(record_id):
     _require_perm('moderate_records')
@@ -597,31 +628,29 @@ def reject_record(record_id):
     return redirect(url_for('admin.admin_dashboard'))
 
 
-@admin_bp.route('/admin/reapprove_record/<int:record_id>')
+@admin_bp.route('/admin/reapprove_record/<int:record_id>', methods=['POST'])
 @login_required
 def reapprove_record(record_id):
     _require_perm('moderate_records')
     record = Record.query.get_or_404(record_id)
+    if _refuse_self_approval(record):
+        return redirect(url_for('admin.admin_dashboard'))
     record.status = 'approved'
     db.session.commit()
     try:
         recalc_user_points_for_users([record.user_id])
-    except Exception:
-        pass
+    except Exception as exc:
+        # Never swallow silently: a failure here means points and the record
+        # table can diverge with no trace.
+        current_app.logger.warning('point recalc failed for user %s: %s', record.user_id, exc)
     level = db.session.get(Level, record.level_id)
     add_site_log('points_change', f'{current_user.username} re-approved rejected record for {record.user.username} on "{level.name if level else "level"}".', actor_user_id=current_user.id)
-    if level:
-        bcoin_amt = max(1, int(float(level.points_reward or 0) / 2))
-        user = db.session.get(User, record.user_id)
-        if user:
-            user.bcoins = (user.bcoins or 0) + bcoin_amt
-            user.total_bcoins_earned = (user.total_bcoins_earned or 0) + bcoin_amt
-            db.session.commit()
+    _award_record_bcoins(record, level)
     flash('Record re-approved', 'success')
     return redirect(url_for('admin.admin_dashboard'))
 
 
-@admin_bp.route('/admin/delete_record/<int:record_id>')
+@admin_bp.route('/admin/delete_record/<int:record_id>', methods=['POST'])
 @login_required
 def delete_record(record_id):
     _require_perm('moderate_records')
@@ -641,7 +670,7 @@ def delete_record(record_id):
     return redirect(url_for('admin.admin_dashboard'))
 
 
-@admin_bp.route('/admin/clear_record_video/<int:record_id>')
+@admin_bp.route('/admin/clear_record_video/<int:record_id>', methods=['POST'])
 @login_required
 def clear_record_video(record_id):
     _require_perm('moderate_records')
@@ -690,6 +719,13 @@ def bulk_approve_records():
     affected_user_ids = set()
     if action in ('approve', 'reject'):
         new_status = 'approved' if action == 'approve' else 'rejected'
+        if action == 'approve':
+            # Same separation of duties as the single-record buttons: bulk
+            # approve must not become a way around the self-approval block.
+            mine = [rec for rec in records if int(rec.user_id) == int(current_user.id)]
+            if mine:
+                records = [rec for rec in records if int(rec.user_id) != int(current_user.id)]
+                flash(f'Skipped {len(mine)} of your own record(s): another moderator must review them.', 'warning')
         changed = sum(1 for rec in records if rec.status != new_status)
         for rec in records:
             rec.status = new_status
@@ -730,11 +766,13 @@ def bulk_approve_records():
 
 # ── Level submissions ─────────────────────────────────────────────────────────
 
-@admin_bp.route('/admin/approve_level_submission/<int:sub_id>')
+@admin_bp.route('/admin/approve_level_submission/<int:sub_id>', methods=['POST'])
 @login_required
 def approve_level_submission(sub_id):
     _require_perm('moderate_submissions')
     sub = LevelSubmission.query.get_or_404(sub_id)
+    if _refuse_self_approval(sub, 'level submission'):
+        return redirect(url_for('admin.admin_dashboard'))
     if sub.status != 'approved':
         sub.status = 'approved'
         new_level = Level(name=sub.name, creator=sub.creator, video_url=sub.video_url)
@@ -759,7 +797,7 @@ def approve_level_submission(sub_id):
     return redirect(url_for('admin.admin_dashboard'))
 
 
-@admin_bp.route('/admin/reject_level_submission/<int:sub_id>')
+@admin_bp.route('/admin/reject_level_submission/<int:sub_id>', methods=['POST'])
 @login_required
 def reject_level_submission(sub_id):
     _require_perm('moderate_submissions')
@@ -771,7 +809,7 @@ def reject_level_submission(sub_id):
     return redirect(url_for('admin.admin_dashboard'))
 
 
-@admin_bp.route('/admin/delete_level_submission/<int:sub_id>')
+@admin_bp.route('/admin/delete_level_submission/<int:sub_id>', methods=['POST'])
 @login_required
 def delete_level_submission(sub_id):
     _require_perm('moderate_submissions')
@@ -786,7 +824,7 @@ def delete_level_submission(sub_id):
 
 # ── User management ───────────────────────────────────────────────────────────
 
-@admin_bp.route('/admin/toggle_mod/<int:user_id>')
+@admin_bp.route('/admin/toggle_mod/<int:user_id>', methods=['POST'])
 @login_required
 def toggle_mod(user_id):
     if get_user_rank(current_user) != 'admin':
@@ -807,7 +845,7 @@ def toggle_mod(user_id):
     return redirect(url_for('admin.admin_dashboard'))
 
 
-@admin_bp.route('/admin/toggle_admin/<int:user_id>')
+@admin_bp.route('/admin/toggle_admin/<int:user_id>', methods=['POST'])
 @login_required
 def toggle_admin(user_id):
     if get_user_rank(current_user) != 'admin':
@@ -875,13 +913,23 @@ def admin_user_edit(user_id):
 
         if new_points:
             try:
+                old_points = float(user.points or 0)
                 user.points = max(0.0, float(new_points))
+                if user.points != old_points:
+                    add_site_log('points_change',
+                                 f'{current_user.username} set points for {user.username}: {old_points} -> {user.points}.',
+                                 actor_user_id=current_user.id)
             except ValueError:
                 flash('Invalid points value.', 'danger')
 
         if new_bcoins:
             try:
+                old_bcoins = int(user.bcoins or 0)
                 user.bcoins = max(0, int(new_bcoins))
+                if user.bcoins != old_bcoins:
+                    add_site_log('points_change',
+                                 f'{current_user.username} set bcoins for {user.username}: {old_bcoins} -> {user.bcoins}.',
+                                 actor_user_id=current_user.id)
             except ValueError:
                 flash('Invalid bcoins value.', 'danger')
 
@@ -919,6 +967,15 @@ def gen_login_link(user_id):
     from models import LoginLink
     from datetime import timedelta
     user = User.query.get_or_404(user_id)
+    # A login link is a full impersonation capability. Apply the same rank
+    # hierarchy the other user-management actions enforce: only an admin may
+    # mint one for a staff account.
+    if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
+        flash('Only admins can generate login links for staff accounts.', 'danger')
+        add_site_log('admin_action',
+                     f'{current_user.username} tried to mint a login link for {user.username} and was refused.',
+                     actor_user_id=current_user.id)
+        return redirect(url_for('admin.admin_user_edit', user_id=user_id))
     if getattr(user, 'discord_id', None):
         flash('That account already has a Discord linked.', 'warning')
         return redirect(url_for('admin.admin_user_edit', user_id=user_id))
@@ -936,7 +993,7 @@ def gen_login_link(user_id):
     return render_template('admin_login_link.html', user=user, login_url=url)
 
 
-@admin_bp.route('/admin/toggle_disabled/<int:user_id>', methods=['GET', 'POST'])
+@admin_bp.route('/admin/toggle_disabled/<int:user_id>', methods=['POST'])
 @login_required
 def toggle_disabled(user_id):
     _require_perm('manage_users')
@@ -1512,6 +1569,12 @@ def admin_pages_create():
 def admin_pages_update(page_id):
     _require_perm('manage_pages')
     page = Page.query.get_or_404(page_id)
+    # SECURITY: writing the body of a page flagged is_html is raw HTML. The
+    # flag is admin-only, so the body write must be admin-only too - otherwise
+    # a manage_pages holder could inject script into an existing HTML page.
+    if page.is_html and get_user_rank(current_user) != 'admin':
+        flash('Only admins can edit an HTML page.', 'danger')
+        return redirect(url_for('admin.admin_pages'))
     title = (request.form.get('title') or '').strip()
     body = (request.form.get('body') or '').strip()
     is_html = request.form.get('is_html') == 'on'
@@ -1535,6 +1598,9 @@ def admin_pages_update(page_id):
 def admin_pages_edit(page_id):
     _require_perm('manage_pages')
     page = Page.query.get_or_404(page_id)
+    if request.method == 'POST' and page.is_html and get_user_rank(current_user) != 'admin':
+        flash('Only admins can edit an HTML page.', 'danger')
+        return redirect(url_for('admin.admin_pages_edit', page_id=page_id))
     if request.method == 'POST':
         title = (request.form.get('title') or '').strip()
         body = (request.form.get('body') or '').strip()
@@ -1698,10 +1764,15 @@ def admin_map_packs():
                 if file and file.filename:
                     ext = os.path.splitext(file.filename)[1].lower()
                     if ext in ('.png', '.jpg', '.jpeg', '.webp'):
-                        thumb_filename = f"mappack_{uuid.uuid4().hex}{ext}"
                         tdir = os.path.join(current_app.root_path, 'static', 'mappack_thumbs')
-                        os.makedirs(tdir, exist_ok=True)
-                        file.save(os.path.join(tdir, thumb_filename))
+                        # Route through the hardened helper: secure filename,
+                        # MIME and magic-byte checks, like every other upload.
+                        saved, up_err = save_uploaded_file(
+                            file, tdir, {'png', 'jpg', 'jpeg', 'webp'}, 'image/')
+                        if saved:
+                            thumb_filename = saved
+                        else:
+                            flash('Thumbnail rejected: ' + (up_err or 'invalid file').replace('_', ' '), 'warning')
             if not name:
                 flash('Name is required.', 'danger')
             else:
@@ -2106,6 +2177,22 @@ def admin_db_structure(model_name):
     return render_template('admin_db.html', selected=model_name, models=models, active_tab='structure', structure_cols=cols, db_server='localhost', db_name='site')
 
 
+# Credentials and 2FA secrets never belong in a table export: a downloaded
+# CSV defeats every password hash and authenticator at once.
+_EXPORT_BLOCKED_COLS = {'password', 'totp_secret', 'api_token'}
+
+
+def _csv_safe(value):
+    """Neutralise spreadsheet formula injection.
+
+    csv.writer quotes commas but not a leading =, +, - or @, so a display name
+    of =HYPERLINK(...) executes when an admin opens the export.
+    """
+    if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + value
+    return value
+
+
 @admin_bp.route('/admin/db/<model_name>/export')
 @login_required
 def admin_db_export(model_name):
@@ -2115,7 +2202,7 @@ def admin_db_export(model_name):
         abort(404)
     fmt = (request.args.get('fmt') or 'csv').strip().lower()
     limit = max(1, min(200000, safe_int(request.args.get('limit', 20000), default=20000, hi=200000)))
-    cols = [c.name for c in model.__table__.columns]
+    cols = [c.name for c in model.__table__.columns if c.name not in _EXPORT_BLOCKED_COLS]
     rows = model.query.limit(limit).all()
     if fmt == 'json':
         out = [{c: getattr(r, c) for c in cols} for r in rows]
@@ -2128,7 +2215,7 @@ def admin_db_export(model_name):
     w = csv.writer(buf)
     w.writerow(cols)
     for r in rows:
-        w.writerow([getattr(r, c) for c in cols])
+        w.writerow([_csv_safe(getattr(r, c)) for c in cols])
     return Response(buf.getvalue(), mimetype='text/csv', headers={'Content-Disposition': f'attachment; filename="{model_name}.csv"'})
 
 
@@ -2328,7 +2415,14 @@ def admin_db_import(model_name):
         try:
             import csv
             import io
-            raw = file.read().decode('utf-8', errors='ignore')
+            # Cap the read: the whole request may be up to 10MB, but parsing a
+            # multi-megabyte string is unnecessary and easy to abuse.
+            _IMPORT_MAX = 8 * 1024 * 1024
+            raw_bytes = file.stream.read(_IMPORT_MAX + 1)
+            if len(raw_bytes) > _IMPORT_MAX:
+                flash('CSV is too large (max 8MB).', 'danger')
+                return redirect(url_for('admin.admin_db_import', model_name=model_name))
+            raw = raw_bytes.decode('utf-8', errors='ignore')
             reader = csv.DictReader(io.StringIO(raw))
             if not reader.fieldnames:
                 flash('CSV must include headers.', 'danger')
@@ -2385,7 +2479,7 @@ def admin_db_import(model_name):
     return render_template('admin_db.html', selected=model_name, models=models, active_tab='import', import_columns=columns, db_server='localhost', db_name='site')
 
 
-@admin_bp.route('/admin/db/<model_name>/<int:row_id>/delete')
+@admin_bp.route('/admin/db/<model_name>/<int:row_id>/delete', methods=['POST'])
 @login_required
 def admin_db_delete(model_name, row_id):
     _require_perm('admin_db')
@@ -2438,7 +2532,7 @@ def admin_db_edit(model_name, row_id):
     return redirect(url_for('admin.admin_db_table', model_name=model_name))
 
 
-@admin_bp.route('/admin/download-db')
+@admin_bp.route('/admin/download-db', methods=['POST'])
 @login_required
 def download_db():
     _require_perm('admin_db')
@@ -2451,7 +2545,28 @@ def download_db():
         path = os.path.join(current_app.instance_path, 'database.db')
     if not os.path.exists(path):
         raise NotFound()
-    return send_file(path, as_attachment=True, download_name='database.db')
+    # Take a consistent snapshot instead of streaming the live file, and record
+    # who exported the whole database. It contains every account row.
+    tmp = os.path.join(current_app.instance_path, f'db-export-{uuid.uuid4().hex}.db')
+    try:
+        import sqlite3 as _sq3
+        src_conn = _sq3.connect(path)
+        dst_conn = _sq3.connect(tmp)
+        try:
+            with dst_conn:
+                src_conn.backup(dst_conn)
+        finally:
+            src_conn.close()
+            dst_conn.close()
+    except Exception as exc:
+        current_app.logger.warning('database export snapshot failed: %s', exc)
+        flash('Could not create a database snapshot.', 'danger')
+        return redirect(url_for('admin.admin_db'))
+    add_site_log('admin_action', f'{current_user.username} downloaded the full database.',
+                 actor_user_id=current_user.id)
+    resp = send_file(tmp, as_attachment=True, download_name='database.db')
+    resp.call_on_close(lambda: os.path.exists(tmp) and os.remove(tmp))
+    return resp
 
 
 @admin_bp.route('/admin/shutdown', methods=['POST'])

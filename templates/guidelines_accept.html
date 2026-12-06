@@ -23,7 +23,10 @@
             </button>
         </form>
         <div class="mt-6 text-center text-sm text-gray-400">
-            <a href="{{ url_for('auth.logout') }}" class="text-gray-300 hover:text-white">Logout</a>
+            <form action="{{ url_for('auth.logout') }}" method="POST" style="display:inline">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="text-gray-300 hover:text-white" style="background:none;border:0;padding:0;font:inherit;cursor:pointer">Logout</button>
+            </form>
         </div>
     </div>
 </div>

@@ -163,7 +163,8 @@ def leaderboard_user_details(user_id):
     subs = [
         {'id': s.id, 'name': s.name, 'creator': s.creator, 'status': s.status,
          'submitted_at': s.submitted_at.isoformat() if s.submitted_at else None, 'video_url': s.video_url or ''}
-        for s in LevelSubmission.query.filter(LevelSubmission.user_id == user_id).order_by(LevelSubmission.submitted_at.desc()).limit(limit).all()
+        for s in LevelSubmission.query.filter(LevelSubmission.user_id == user_id,
+                                              LevelSubmission.status == 'approved').order_by(LevelSubmission.submitted_at.desc()).limit(limit).all()
     ]
 
     return jsonify({'records': recs, 'submissions': subs, 'list': list_type})

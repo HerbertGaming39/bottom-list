@@ -622,7 +622,10 @@
                             <a href="{{ url_for('admin.admin_dashboard') }}" style="{% if r == 'admin' %}color:#f87171{% else %}color:#c084fc{% endif %}">{{ 'Admin' if r == 'admin' else 'Staff Panel' }}</a>
                         {% endif %}
                         <div class="dd-sep"></div>
-                        <a href="{{ url_for('auth.logout') }}" style="color:#888;">Sign out</a>
+                        <form action="{{ url_for('auth.logout') }}" method="POST" style="display:inline">
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" style="color:#888;background:none;border:0;padding:0;font:inherit;cursor:pointer">Sign out</button>
+                        </form>
                     {% else %}
                         <a href="{{ url_for('auth.login') }}">Log in</a>
                         <div class="dd-sep"></div>
@@ -671,7 +674,10 @@
                 <a href="{{ url_for('admin.admin_dashboard') }}" style="{% if r == 'admin' %}color:#f87171{% else %}color:#c084fc{% endif %}">{{ 'Admin' if r == 'admin' else 'Staff Panel' }}</a>
             {% endif %}
             <div class="mm-sep"></div>
-            <a href="{{ url_for('auth.logout') }}" style="color:#888;">Sign out</a>
+            <form action="{{ url_for('auth.logout') }}" method="POST" style="display:inline">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" style="color:#888;background:none;border:0;padding:0;font:inherit;cursor:pointer">Sign out</button>
+            </form>
         {% else %}
             <div class="mm-section">Account</div>
             <a href="{{ url_for('auth.login') }}">Log in</a>

@@ -28,6 +28,9 @@ def ensure_schema():
         _add_col_if_missing(cols, "record", "rating_gameplay", "INTEGER")
         _add_col_if_missing(cols, "record", "rating_difficulty", "INTEGER")
         _add_col_if_missing(cols, "record", "comment", "TEXT")
+        # Marker for the bcoin payout: a record may be approved, rejected and
+        # approved again, but the reward is paid exactly once.
+        _add_col_if_missing(cols, "record", "bcoins_paid_at", "DATETIME")
         db.session.execute(text("CREATE INDEX IF NOT EXISTS idx_record_status_submitted_at ON record(status, submitted_at)"))
         db.session.execute(text("CREATE INDEX IF NOT EXISTS idx_record_user_status ON record(user_id, status)"))
         db.session.execute(text("CREATE INDEX IF NOT EXISTS idx_record_level_status ON record(level_id, status)"))
@@ -64,6 +67,7 @@ def ensure_schema():
             ("equipped_avatar_item_id",     "INTEGER"),
             ("equipped_background_item_id", "INTEGER"),
             ("equipped_deco_item_id",       "INTEGER"),
+            ("totp_last_counter",           "INTEGER"),
         ]:
             _add_col_if_missing(cols, "user", col, definition)
 

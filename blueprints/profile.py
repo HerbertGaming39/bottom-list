@@ -50,7 +50,12 @@ def user_profile(user_id):
     is_self = getattr(current_user, 'is_authenticated', False) and int(getattr(current_user, 'id', 0)) == int(user.id)
 
     records = Record.query.filter_by(user_id=user.id).all() if is_self else Record.query.filter_by(user_id=user.id, status='approved').all()
-    submissions = LevelSubmission.query.filter_by(user_id=user.id).all()
+    # Same rule as records: pending and rejected submissions (with their proof
+    # links and moderation state) are only visible to their owner.
+    submissions = (
+        LevelSubmission.query.filter_by(user_id=user.id).all() if is_self
+        else LevelSubmission.query.filter_by(user_id=user.id, status='approved').all()
+    )
     display_points = sum_approved_points_for_user(user.id)
     by_list = sum_approved_points_by_list_for_user(user.id)
     main_points = float(by_list.get('main') or 0.0)
@@ -364,7 +369,10 @@ def submit_record():
                 user_answer = int(request.form.get('captcha_answer', ''))
             except ValueError:
                 user_answer = None
-            if user_answer != session.get('captcha_answer'):
+            # Single use: pop the expected answer so a solved challenge cannot
+            # be replayed for further automated submissions.
+            expected = session.pop('captcha_answer', None)
+            if user_answer is None or expected is None or user_answer != expected:
                 flash('Invalid CAPTCHA answer.', 'danger')
                 return redirect(url_for('profile.submit_record'))
 
@@ -517,7 +525,8 @@ def submit_level():
                 user_answer = int(request.form.get('captcha_answer', ''))
             except ValueError:
                 user_answer = None
-            if user_answer != session.get('captcha_answer'):
+            expected = session.pop('captcha_answer', None)
+            if user_answer is None or expected is None or user_answer != expected:
                 flash('Invalid CAPTCHA answer.', 'danger')
                 return redirect(url_for('profile.submit_level'))
 

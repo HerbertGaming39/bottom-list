@@ -114,7 +114,10 @@
                         <td class="py-2 flex items-center space-x-2">
                             {% if has_perm(current_user, 'manage_levels') %}
                             <a href="{{ url_for('admin.edit_level', level_id=level.id) }}" class="text-blue-400 hover:text-blue-300 text-xs bg-slate-800 px-2 py-1 rounded">Edit</a>
-                            <a href="{{ url_for('admin.delete_level', level_id=level.id) }}" class="text-red-400 hover:text-red-300 text-xs bg-slate-800 px-2 py-1 rounded" onclick="return confirm('Delete this level? ALL records for this level will also be deleted.')">Delete</a>
+                            <form action="{{ url_for('admin.delete_level', level_id=level.id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete this level? ALL records for this level will also be deleted.')">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="text-red-400 hover:text-red-300 text-xs bg-slate-800 px-2 py-1 rounded">Delete</button>
+                            </form>
                             {% if level.thumbnail_filename %}
                             <form action="{{ url_for('admin.admin_delete_level_thumbnail', level_id=level.id) }}" method="POST" class="inline-block">
                                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
@@ -183,11 +186,11 @@
                             <input type="checkbox" name="record_ids" value="{{ record.id }}" class="h-4 w-4 accent-green-600 pending-record-checkbox">
                             <span class="text-xs text-gray-200">Select</span>
                         </label>
-                        <a href="{{ url_for('admin.approve_record', record_id=record.id) }}" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Approve</a>
-                        <a href="{{ url_for('admin.reject_record', record_id=record.id) }}" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Reject</a>
+                        <button type="submit" formaction="{{ url_for('admin.approve_record', record_id=record.id) }}" formmethod="post" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Approve</button>
+                        <button type="submit" formaction="{{ url_for('admin.reject_record', record_id=record.id) }}" formmethod="post" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Reject</button>
                         <a href="{{ url_for('admin.admin_edit_record', record_id=record.id) }}" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm transition-colors">Edit</a>
-                        <a href="{{ url_for('admin.clear_record_video', record_id=record.id) }}" class="admin-extra-detail bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded text-sm transition-colors">Clear Video</a>
-                        <a href="{{ url_for('admin.delete_record', record_id=record.id) }}" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this record permanently?')">Delete</a>
+                        <button type="submit" formaction="{{ url_for('admin.clear_record_video', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded text-sm transition-colors">Clear Video</button>
+                        <button type="submit" formaction="{{ url_for('admin.delete_record', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this record permanently?')">Delete</button>
                     </div>
                     {% endif %}
                 </div>
@@ -233,9 +236,18 @@
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-2">
-                        <a href="{{ url_for('admin.approve_level_submission', sub_id=sub.id) }}" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Approve</a>
-                        <a href="{{ url_for('admin.reject_level_submission', sub_id=sub.id) }}" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Reject</a>
-                        <a href="{{ url_for('admin.delete_level_submission', sub_id=sub.id) }}" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this submission permanently?')">Delete</a>
+                        <form action="{{ url_for('admin.approve_level_submission', sub_id=sub.id) }}" method="POST" class="inline-block">
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors">Approve</button>
+                        </form>
+                        <form action="{{ url_for('admin.reject_level_submission', sub_id=sub.id) }}" method="POST" class="inline-block">
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors">Reject</button>
+                        </form>
+                        <form action="{{ url_for('admin.delete_level_submission', sub_id=sub.id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete this submission permanently?')">
+                            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors">Delete</button>
+                        </form>
                     </div>
                 </div>
                 {% endfor %}
@@ -268,9 +280,15 @@
                     </div>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <a href="{{ url_for('admin.reapprove_record', record_id=record.id) }}" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Approve</a>
+                    <form action="{{ url_for('admin.reapprove_record', record_id=record.id) }}" method="POST" class="inline-block">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors">Approve</button>
+                    </form>
                     <a href="{{ url_for('admin.admin_edit_record', record_id=record.id) }}" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm transition-colors">Edit</a>
-                    <a href="{{ url_for('admin.delete_record', record_id=record.id) }}" class="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this record permanently?')">Delete</a>
+                    <form action="{{ url_for('admin.delete_record', record_id=record.id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete this record permanently?')">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors">Delete</button>
+                    </form>
                 </div>
             </div>
             {% endfor %}
@@ -348,8 +366,8 @@
                             <span class="text-xs text-gray-200">Select</span>
                         </label>
                         <a href="{{ url_for('admin.admin_edit_record', record_id=record.id) }}" class="admin-extra-detail bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm transition-colors">Edit</a>
-                        <a href="{{ url_for('admin.clear_record_video', record_id=record.id) }}" class="admin-extra-detail bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded text-sm transition-colors">Clear Video</a>
-                        <a href="{{ url_for('admin.delete_record', record_id=record.id) }}" class="admin-extra-detail bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this approved record? Points will be adjusted.')">Delete</a>
+                        <button type="submit" formaction="{{ url_for('admin.clear_record_video', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded text-sm transition-colors">Clear Video</button>
+                        <button type="submit" formaction="{{ url_for('admin.delete_record', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this approved record? Points will be adjusted.')">Delete</button>
                     </div>
                     {% endif %}
                 </div>

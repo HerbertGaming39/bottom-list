@@ -37,6 +37,11 @@ def _safe_next(raw: str, fallback: str = '') -> str:
     nxt = (raw or '').strip()
     if not nxt:
         return fallback
+    # A tab or newline survives .strip() but is dropped from the Location
+    # header, turning '/<tab>/host' into '//host' (open redirect) or raising a
+    # ValueError on newline. Reject the whole C0 range and DEL up front.
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in nxt):
+        return fallback
     if nxt.startswith('/'):
         # //host and /\\host are protocol-relative open redirects
         if nxt[1:2] in ('/', '\\'):
@@ -50,6 +55,79 @@ def _safe_next(raw: str, fallback: str = '') -> str:
         path = parsed.path or '/'
         return f'{path}?{parsed.query}' if parsed.query else path
     return fallback
+
+
+def _totp_ok(user, code: str) -> bool:
+    """Verify a TOTP code and make it single-use.
+
+    The matched 30-second counter is stored on the user; a code whose counter
+    is not greater than the last accepted one is rejected. That closes replay
+    inside the +/-1 step drift window (a code stays valid ~90s otherwise).
+    """
+    from utils.security import totp_verify_counter
+    counter = totp_verify_counter(getattr(user, 'totp_secret', None), code)
+    if counter is None:
+        return False
+    try:
+        last = int(getattr(user, 'totp_last_counter', 0) or 0)
+    except Exception:
+        last = 0
+    if counter <= last:
+        return False
+    try:
+        user.totp_last_counter = counter
+        db.session.commit()
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return False
+    return True
+
+
+def _complete_pending_migration(user) -> bool:
+    """Finish a magic-link migration that was paused for a 2FA code.
+
+    The Discord identity is held in the session by the callback. Binding only
+    happens after the code has been accepted, so a leaked link alone can no
+    longer take over a two-factor protected account.
+    """
+    data = session.get('pending_migrate') or None
+    session.pop('pending_migrate', None)
+    if not isinstance(data, dict):
+        return False
+    token = str(data.get('token') or '')
+    discord_id = str(data.get('discord_id') or '')
+    if not token or not discord_id:
+        return False
+    from models import LoginLink
+    link = LoginLink.query.filter_by(token=token).first()
+    now = datetime.utcnow()
+    if not link or link.used_at or not link.expires_at or link.expires_at < now:
+        return False
+    if int(link.user_id) != int(user.id):
+        return False
+    clash = User.query.filter(User.discord_id == discord_id, User.id != user.id).first()
+    if clash:
+        return False
+    user.discord_id = discord_id
+    user.discord_username = str(data.get('username') or '')[:100]
+    user.discord_avatar = str(data.get('avatar') or '')[:100]
+    if not user.discord_tag:
+        user.discord_tag = str(data.get('tag') or '')[:100]
+    link.used_at = now
+    try:
+        db.session.commit()
+    except Exception:
+        try:
+            db.session.rollback()
+        except Exception:
+            pass
+        return False
+    add_site_log('account_link', f'{user.username} migrated to Discord via login link after 2FA.',
+                 actor_user_id=user.id)
+    return True
 
 
 # ── Login ─────────────────────────────────────────────────────────────────────
@@ -78,14 +156,15 @@ def verify_2fa():
         session.pop('pending_2fa_user_id', None)
         return redirect(url_for('auth.login'))
     if request.method == 'POST':
-        from utils.security import totp_verify, rate_limited
+        from utils.security import rate_limited
         if rate_limited('2fa_verify', limit=10, window_seconds=300):
             abort(429)
         code = (request.form.get('totp_code') or '').strip()
-        if totp_verify(user.totp_secret, code):
+        if _totp_ok(user, code):
             if bool(getattr(user, 'is_disabled', False)):
                 flash('Your account has been disabled.', 'danger')
                 return redirect(url_for('auth.login'))
+            _complete_pending_migration(user)
             session.clear()
             login_user(user)
             import time as _t
@@ -131,8 +210,9 @@ def migrate_claim(token):
 
 # ── Logout ────────────────────────────────────────────────────────────────────
 
-@auth_bp.route('/logout')
+@auth_bp.route('/logout', methods=['POST'])
 def logout():
+    # POST + CSRF: a plain GET link let any third-party page sign users out.
     logout_user()
     return redirect(url_for('main.home'))
 
@@ -246,14 +326,16 @@ def discord_callback():
             if bool(getattr(u, 'is_disabled', False)):
                 flash('Your account has been disabled.', 'danger')
                 return redirect(url_for('auth.login'))
-            # Two-factor verification applies to Discord login too
+            # Two-factor verification applies to Discord login too. The code is
+            # accepted from the form body only: a URL query parameter leaks into
+            # access logs, browser history and Referer headers.
             if getattr(u, 'totp_secret', None):
-                from utils.security import totp_verify
-                totp_code = (request.args.get('totp_code') or request.form.get('totp_code') or '').strip()
-                if not totp_verify(u.totp_secret, totp_code):
+                totp_code = (request.form.get('totp_code') or '').strip()
+                if not _totp_ok(u, totp_code):
                     session['pending_2fa_user_id'] = u.id  # retry via password form hint
                     flash('Enter your authenticator code to finish logging in.', 'warning')
                     return redirect(url_for('auth.verify_2fa'))
+            session.clear()
             login_user(u)
             import time as _t2
             session['login_ts'] = _t2.time()
@@ -277,6 +359,20 @@ def discord_callback():
             if not target:
                 flash('Linked account no longer exists.', 'danger')
                 return redirect(url_for('auth.login'))
+            # A magic link is a bearer credential. Accounts protected by 2FA
+            # must still present a code before the Discord binding (which grants
+            # future logins) is written and the session is created.
+            if getattr(target, 'totp_secret', None):
+                session['pending_2fa_user_id'] = target.id
+                session['pending_migrate'] = {
+                    'token': migrate_token,
+                    'discord_id': discord_id,
+                    'username': username[:100],
+                    'avatar': avatar[:100],
+                    'tag': tag[:100],
+                }
+                flash('Enter your authenticator code to finish linking this account.', 'warning')
+                return redirect(url_for('auth.verify_2fa'))
             clash = User.query.filter(User.discord_id == discord_id, User.id != target.id).first()
             if clash:
                 flash('That Discord is already linked to a different account.', 'warning')
@@ -329,6 +425,7 @@ def discord_callback():
             flash('Account creation failed. Please try again.', 'danger')
             return redirect(url_for('auth.login'))
         add_site_log('account_create', f'Account auto-created via Discord: {new_user.username}.', actor_user_id=new_user.id)
+        session.clear()
         login_user(new_user)
         import time as _t3
         session['login_ts'] = _t3.time()

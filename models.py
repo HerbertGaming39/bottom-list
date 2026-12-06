@@ -70,6 +70,7 @@ class User(UserMixin, db.Model):
     scheduled_deletion_at = db.Column(db.DateTime, nullable=True)
     username_changed_at = db.Column(db.DateTime, nullable=True)
     totp_secret = db.Column(db.String(64), nullable=True)
+    totp_last_counter = db.Column(db.Integer, nullable=True)
     password_changed_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow)
 
@@ -179,6 +180,7 @@ class Record(db.Model):
     rating_gameplay = db.Column(db.Integer, nullable=True)
     rating_difficulty = db.Column(db.Integer, nullable=True)
     submitted_at = db.Column(db.DateTime, default=utcnow)
+    bcoins_paid_at = db.Column(db.DateTime, nullable=True)
     
     user = db.relationship('User', backref=db.backref('records', lazy=True, cascade="all, delete-orphan"))
     level = db.relationship('Level', backref=db.backref('records', lazy=True, cascade="all, delete-orphan"))

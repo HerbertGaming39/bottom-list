@@ -28,12 +28,19 @@ from auxiliary.settings_helpers import (
 from auxiliary.discord_webhooks import announce_site_launch, announce_site_shutdown, add_site_log
 from utils.security import (
     get_csrf_token, validate_csrf, add_security_headers,
-    get_captcha_provider, get_captcha_site_key,
+    get_captcha_provider, get_captcha_site_key, _safe_redirect_target,
 )
 
 # ── Create app ─────────────────────────────────────────────────────────────────
 app = create_app()
 application = app          # WSGI alias
+
+# Cloudflare Tunnel terminates TLS and forwards X-Forwarded-Proto. Trust it for
+# scheme only (never the host), so generated absolute URLs are https:// instead
+# of http://. The origin port stays bound to 127.0.0.1.
+from werkzeug.middleware.proxy_fix import ProxyFix
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=0, x_port=0, x_prefix=0)
+app.config.setdefault('PREFERRED_URL_SCHEME', 'https')
 
 # ── Logging setup ──────────────────────────────────────────────────────────────
 _log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs')
@@ -271,11 +278,14 @@ def _rate_limit_requests():
 # ── CSRF ───────────────────────────────────────────────────────────────────────
 @app.before_request
 def _enforce_csrf():
-    if request.method == 'POST':
+    # Every unsafe method needs a token, not just POST. A route declared
+    # without methods=[...] answers GET, and the token check would be skipped.
+    if request.method not in ('GET', 'HEAD', 'OPTIONS', 'TRACE'):
         if not validate_csrf():
             try:
                 flash('Security check failed. Please refresh the page and try again.', 'danger')
-                return redirect(request.referrer or url_for('main.home'))
+                # Raw Referer is attacker-controlled: pin to this origin.
+                return redirect(_safe_redirect_target(request.referrer, url_for('main.home')))
             except Exception:
                 abort(403)
 
@@ -483,7 +493,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 def _handle_too_large(_e):
     flash('File too large (max 10MB).', 'danger')
     try:
-        return redirect(request.referrer or url_for('main.home'))
+        return redirect(_safe_redirect_target(request.referrer, url_for('main.home')))
     except Exception:
         return 'File too large (max 10MB).', 413
 

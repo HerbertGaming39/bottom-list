@@ -57,28 +57,51 @@ _launch_webhook_last_attempt_ts = 0
 
 # ── Low-level HTTP helpers ────────────────────────────────────────────────────
 
-def post_discord_webhook(url: str, content: str, timeout: int = 6):
+# A webhook URL is admin-supplied, so it must not become a request primitive
+# against the loopback port, the Docker network or the metadata endpoint.
+_ALLOWED_WEBHOOK_HOSTS = ('discord.com', 'discordapp.com')
+
+
+def _valid_webhook_url(url: str) -> bool:
+    import urllib.parse as _up
     try:
-        payload = json.dumps({"content": content})
+        p = _up.urlparse((url or '').strip())
+    except Exception:
+        return False
+    if p.scheme != 'https' or not p.hostname:
+        return False
+    host = p.hostname.lower()
+    return any(host == h or host.endswith('.' + h) for h in _ALLOWED_WEBHOOK_HOSTS)
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """A redirect would let an allowed host bounce the POST somewhere private."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_WEBHOOK_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def post_discord_webhook(url: str, content: str, timeout: int = 6):
+    if not _valid_webhook_url(url):
+        return False, 'Webhook URL must be an https://discord.com/api/webhooks/... URL'
+    try:
+        # allowed_mentions stops user-supplied names from pinging @everyone.
+        payload = json.dumps({"content": content, "allowed_mentions": {"parse": []}})
         req = urllib.request.Request(
             url, data=payload.encode('utf-8'),
             headers={'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0'}
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _WEBHOOK_OPENER.open(req, timeout=timeout) as resp:
             status = getattr(resp, 'status', 204) or 204
             if int(status) >= 400:
-                try:
-                    body = resp.read().decode('utf-8', 'ignore')
-                except Exception:
-                    body = ''
-                return False, f'HTTP {status} {body[:300]}'.strip()
+                return False, f'HTTP {status}'
         return True, ''
     except urllib.error.HTTPError as e:
-        try:
-            body = e.read().decode('utf-8', 'ignore')
-        except Exception:
-            body = ''
-        return False, f'HTTP {e.code} {body[:300]}'.strip()
+        # Never echo the response body: it made this a read primitive.
+        return False, f'HTTP {e.code}'
     except urllib.error.URLError as e:
         return False, f"URL error: {getattr(e, 'reason', e)}"
     except Exception as e:
@@ -86,27 +109,23 @@ def post_discord_webhook(url: str, content: str, timeout: int = 6):
 
 
 def post_discord_webhook_payload(url: str, payload_obj, timeout: int = 6):
+    if not _valid_webhook_url(url):
+        return False, 'Webhook URL must be an https://discord.com/api/webhooks/... URL'
     try:
+        if isinstance(payload_obj, dict):
+            payload_obj = {**payload_obj, "allowed_mentions": {"parse": []}}
         payload = json.dumps(payload_obj)
         req = urllib.request.Request(
             url, data=payload.encode('utf-8'),
             headers={'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'Mozilla/5.0'}
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _WEBHOOK_OPENER.open(req, timeout=timeout) as resp:
             status = getattr(resp, 'status', 204) or 204
             if int(status) >= 400:
-                try:
-                    body = resp.read().decode('utf-8', 'ignore')
-                except Exception:
-                    body = ''
-                return False, f'HTTP {status} {body[:300]}'.strip()
+                return False, f'HTTP {status}'
         return True, ''
     except urllib.error.HTTPError as e:
-        try:
-            body = e.read().decode('utf-8', 'ignore')
-        except Exception:
-            body = ''
-        return False, f'HTTP {e.code} {body[:300]}'.strip()
+        return False, f'HTTP {e.code}'
     except urllib.error.URLError as e:
         return False, f"URL error: {getattr(e, 'reason', e)}"
     except Exception as e:
@@ -232,12 +251,13 @@ def _format_pairs(pairs: list, *, empty: str = '—', limit_chars: int = 950) ->
 def _get_request_client_ip() -> str:
     if not has_request_context():
         return ''
+    # One trust model only: X-Forwarded-For is client-spoofable and was read
+    # first here, so users could choose the IP written to logs and alerts.
     try:
-        xf = (request.headers.get('X-Forwarded-For') or '').strip()
+        from utils.security import client_ip
+        return client_ip()
     except Exception:
-        xf = ''
-    if xf:
-        return xf.split(',')[0].strip()
+        pass
     for hdr in ('CF-Connecting-IP', 'True-Client-IP', 'X-Real-IP'):
         try:
             v = (request.headers.get(hdr) or '').strip()

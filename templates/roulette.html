@@ -454,7 +454,17 @@ function ensurePlayerId() {
   return id;
 }
 
-const playerId = IS_AUTH ? `user:${AUTH_USER_ID}` : ensurePlayerId();
+let playerId = IS_AUTH ? `user:${AUTH_USER_ID}` : ensurePlayerId();
+
+// Guests are identified by an id the server mints into their session. The page
+// adopts it on the first response, so ownership and player slots cannot be
+// claimed by sending someone else's id.
+function adoptPlayerId(data) {
+  const pid = (data && data.player_id) || '';
+  if (!pid || IS_AUTH || pid === playerId) return;
+  playerId = pid;
+  try { localStorage.setItem('roulette_player_id', pid); } catch (e) {}
+}
 
 if (IS_AUTH) {
   playerNameInput.value = AUTH_USERNAME || '';
@@ -711,6 +721,7 @@ async function loadRoomState() {
 }
 
 function adoptRoom(data) {
+  adoptPlayerId(data);
   room = data;
   roomCode = data.code;
   if (data.game === 'gun') {
@@ -1341,6 +1352,7 @@ async function spin() {
       syncControls();
       return;
     }
+    adoptPlayerId(data);
     room = data;
     myLevel = data.my_level || data.level;
     myRound = data.my_round || data.round || 0;
