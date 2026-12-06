@@ -3,7 +3,7 @@ Flask-Login==0.6.3
 Flask-SQLAlchemy==3.1.1
 Flask-Bcrypt==1.0.1
 SQLAlchemy==2.0.48
-Werkzeug==3.1.6
+Werkzeug==3.1.9
 Jinja2==3.1.6
 MarkupSafe==3.0.2
 aiohttp==3.14.3
