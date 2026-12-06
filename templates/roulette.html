@@ -577,7 +577,17 @@ function card(lv) {
 function buildTrack() {
   track.innerHTML = '';
   items = [];
-  if (!pool.length) { ready = false; return; }
+  if (!pool.length) {
+    ready = false;
+    // An empty strip looks like the wheel failed to load, so say why it is empty.
+    const note = document.createElement('div');
+    note.className = 'mx-auto text-center text-sm text-gray-400 px-3 py-2 rounded bg-slate-900';
+    note.textContent = IS_AUTH
+      ? 'No levels left. Adjust the filters or reset the roulette.'
+      : 'Log in to spin the wheel and join rooms.';
+    track.appendChild(note);
+    return;
+  }
   for (let r = 0; r < 12; r++) {
     for (const lv of pool) {
       const c = card(lv);
