@@ -87,8 +87,6 @@
           <button id="rr-win" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded">I beat it</button>
           <button id="rr-fail" class="hidden bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-2 rounded">I failed</button>
           <button id="rr-decline" class="hidden bg-red-700 hover:bg-red-800 text-white text-sm px-3 py-2 rounded">Decline (lose a life)</button>
-          <button id="rr-approve" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-sm px-3 py-2 rounded">Approve</button>
-          <button id="rr-reject" class="hidden bg-red-700 hover:bg-red-800 text-white text-sm px-3 py-2 rounded">Reject</button>
         </div>
         <div id="rr-log" class="mt-3 text-xs text-gray-400 text-center"></div>
         <audio id="rr-sound" preload="auto" src="{{ url_for('static', filename='guneffect.mp3') }}"></audio>
@@ -97,7 +95,7 @@
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
 
-      <section class="glass-panel p-5 rounded-lg">
+      <section id="play-settings" class="glass-panel p-5 rounded-lg">
         <div class="flex items-center justify-between gap-3 mb-4">
           <h2 class="text-base font-semibold text-white">Play settings</h2>
           <button id="reset-roulette" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold text-xs px-3 py-1.5 rounded transition-colors">Reset</button>
@@ -146,7 +144,7 @@
         </div>
       </section>
 
-      <div class="space-y-6">
+      <div id="room-column" class="space-y-6">
 
         <section class="glass-panel p-5 rounded-lg">
           <div class="flex items-center justify-between gap-3 mb-4">
@@ -154,13 +152,17 @@
             <span id="room-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-gray-300">Single-player</span>
           </div>
 
-          <label class="block text-xs text-gray-400">Your name
-            <input id="player-name" type="text" maxlength="32" placeholder="NAME" class="mt-1.5 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white">
-          </label>
-
-          <div class="mt-3 flex gap-2">
-            <input id="room-code" type="text" maxlength="6" placeholder="ROOM CODE" class="flex-1 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white uppercase text-center">
-            <button id="room-join" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded transition-colors">Join</button>
+          <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <label class="block text-xs text-gray-400">Your name
+              <input id="player-name" type="text" maxlength="32" placeholder="NAME" class="mt-1.5 w-full bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white">
+            </label>
+            <div>
+              <div class="text-xs text-gray-400">Room code</div>
+              <div class="mt-1.5 flex gap-2">
+                <input id="room-code" type="text" maxlength="6" placeholder="ROOM CODE" class="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded px-3 py-2 text-white uppercase text-center">
+                <button id="room-join" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-4 py-2 rounded transition-colors">Join</button>
+              </div>
+            </div>
           </div>
 
           <div class="mt-3 grid grid-cols-2 gap-3">
@@ -201,7 +203,7 @@
           <span class="text-xs text-gray-500">Owner only</span>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
           <label class="text-sm text-gray-300">List
             <select id="room-list-type" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white">
               <option value="all">All</option>
@@ -249,7 +251,7 @@
           <label class="text-sm text-gray-300">Max attempts
             <input id="max-attempts" type="number" min="1" max="50" class="mt-1 w-full bg-slate-800 border border-slate-700 rounded px-2 py-2 text-white" value="10">
           </label>
-          <div class="col-span-2 sm:col-span-3 flex flex-wrap gap-x-5 gap-y-2 pt-1">
+          <div class="sm:col-span-2 xl:col-span-3 flex flex-wrap gap-x-5 gap-y-2 pt-1">
             <label class="text-sm text-gray-300 flex items-center gap-2">
               <input id="room-public" type="checkbox" class="h-4 w-4 accent-purple-600">
               Public room
@@ -262,7 +264,10 @@
               <input id="split-spins" type="checkbox" class="h-4 w-4 accent-purple-600">
               Everyone gets their own level
             </label>
-            <div class="text-xs text-gray-500 basis-full">Gun wins always need the room owner to approve them before they count.</div>
+            <label class="text-sm text-gray-300 flex items-center gap-2">
+              <input id="room-no-repeat" type="checkbox" class="h-4 w-4 accent-purple-600">
+              Don't repeat
+            </label>
           </div>
         </div>
 
@@ -358,6 +363,8 @@ const playersEl = el('players');
 const publicRoomsWrap = el('public-rooms-wrap');
 const publicRoomsEl = el('public-rooms');
 const refreshPublicRoomsBtn = el('refresh-public-rooms');
+const playSettings = el('play-settings');
+const roomColumn = el('room-column');
 const roomSettingsWrap = el('room-settings');
 const roomListTypeSelect = el('room-list-type');
 const roomVerifiedModeSelect = el('room-verified-mode');
@@ -370,6 +377,7 @@ const maxAttemptsInput = el('max-attempts');
 const roomPublicInput = el('room-public');
 const requireProofInput = el('require-proof');
 const splitSpinsInput = el('split-spins');
+const roomNoRepeatInput = el('room-no-repeat');
 const roomGameSelect = el('room-game');
 const roomLivesInput = el('room-lives');
 const gunWrap = el('gun-wrap');
@@ -382,8 +390,6 @@ const rrPercent = el('rr-percent');
 const rrWin = el('rr-win');
 const rrFail = el('rr-fail');
 const rrDecline = el('rr-decline');
-const rrApprove = el('rr-approve');
-const rrReject = el('rr-reject');
 const rrLog = el('rr-log');
 const rrSpin = el('rr-spin');
 const rrAgain = el('rr-again');
@@ -866,8 +872,6 @@ function renderGun() {
   rrDecline.classList.toggle('hidden', !reporting);
   rrPercent.classList.toggle('hidden', !(reporting && percentMode));
   rrWin.textContent = percentMode ? 'Report %' : 'I beat it';
-  rrApprove.classList.toggle('hidden', !(isOwner() && r.state === 'approval'));
-  rrReject.classList.toggle('hidden', !(isOwner() && r.state === 'approval'));
 
   if (r.winner) {
     const w = players.find(p => p.id === r.winner);
@@ -877,9 +881,6 @@ function renderGun() {
     rrStatus.textContent = `Round ${r.round_no}`;
     const goal = percentMode ? `reach ${r.target}%` : 'beat the level (100%)';
     rrShot.innerHTML = `<span class="text-red-300 font-semibold">${escapeHtml(targetName)}</span> must ${escapeHtml(goal)}: ${escapeHtml(levelLabel(lvl))}`;
-  } else if (r.state === 'approval') {
-    rrStatus.textContent = 'Waiting for owner';
-    rrShot.innerHTML = `<span class="text-yellow-300">${escapeHtml(targetName)}</span> says they beat it. Owner: approve or reject.`;
   } else {
     rrStatus.textContent = alive.length >= 2 ? 'Owner spins the gun.' : 'Need at least 2 players.';
     rrShot.textContent = '';
@@ -963,9 +964,7 @@ async function gunAction(path, body) {
   if (data.error) {
     const messages = {
       not_your_shot: 'You are not the one under the gun.',
-      awaiting_approval: 'Waiting for the owner to approve.',
       owner_only: 'Only the owner can do that.',
-      nothing_pending: 'Nothing to approve.',
       not_found: 'This room is gone.',
     };
     gameStatusEl.textContent = messages[data.error] || `Failed (${data.error}).`;
@@ -989,8 +988,6 @@ rrWin.addEventListener('click', () => {
 });
 rrFail.addEventListener('click', () => gunAction('/api/roulette/room/gun/result', { won: false }));
 rrDecline.addEventListener('click', () => gunAction('/api/roulette/room/gun/decline', {}));
-rrApprove.addEventListener('click', () => gunAction('/api/roulette/room/gun/approve', { approve: true }));
-rrReject.addEventListener('click', () => gunAction('/api/roulette/room/gun/approve', { approve: false }));
 rrSpin.addEventListener('click', spin);
 rrAgain.addEventListener('click', playAgain);
 if (playAgainBtn) playAgainBtn.addEventListener('click', playAgain);
@@ -1051,6 +1048,10 @@ async function refreshPublicRooms() {
 
 function setRoomUi(active) {
   roomLeaveBtn.disabled = !active;
+  // Inside a room the solo filters are disabled dead weight: hide that panel
+  // and give the room panels the full width instead of a cramped half row.
+  if (playSettings) playSettings.classList.toggle('hidden', active);
+  if (roomColumn) roomColumn.classList.toggle('lg:col-span-2', active);
   roomSettingsWrap.classList.toggle('hidden', !(active && isOwner()));
   if (gunWrap) gunWrap.classList.toggle('hidden', !(active && room && room.game === 'gun'));
   singleSettingsWrap.classList.toggle('hidden', !!active);
@@ -1107,6 +1108,7 @@ function syncRoomUi() {
   }
   noRepeatInput.checked = !!room.no_repeat;
   noRepeatInput.disabled = !isOwner();
+  if (roomNoRepeatInput) roomNoRepeatInput.checked = !!room.no_repeat;
   roomSettingsWrap.classList.toggle('hidden', !isOwner());
   syncReopen();
 }
@@ -1433,7 +1435,7 @@ async function saveRoomSettings() {
       require_proof: requireProofInput.checked,
       split_spins: splitSpinsInput.checked,
       is_public: roomPublicInput.checked,
-      no_repeat: noRepeatInput.checked,
+      no_repeat: !!(roomNoRepeatInput && roomNoRepeatInput.checked),
       tags: selectedTags(roomTagsEl, 'roulette-tag-room'),
     }),
   });
@@ -1493,10 +1495,6 @@ singleTagsEl.addEventListener('change', async () => {
 
 noRepeatInput.addEventListener('change', async () => {
   readSoloFilters();
-  if (inRoom() && isOwner()) {
-    await saveRoomSettings();
-    return;
-  }
   await fetchSoloPool();
 });
 
@@ -1523,7 +1521,7 @@ function scheduleRoomSave() {
 for (const input of [roomListTypeSelect, roomVerifiedModeSelect, roomTopMinInput, roomTopMaxInput,
                      roomModeSelect, roomGameSelect, roomLivesInput,
                      maxRoundsInput, maxAttemptsInput, roomPublicInput,
-                     requireProofInput, splitSpinsInput]) {
+                     requireProofInput, splitSpinsInput, roomNoRepeatInput]) {
   if (!input) continue;
   input.addEventListener('input', () => { settingsDirty = true; });
   input.addEventListener('change', () => { settingsDirty = true; scheduleRoomSave(); });

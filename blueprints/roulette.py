@@ -377,7 +377,6 @@ def _gun_state(room):
     rs.setdefault('target', 0)
     rs.setdefault('lives', {})
     rs.setdefault('out', [])
-    rs.setdefault('pending', None)
     rs.setdefault('round_no', 0)
     rs.setdefault('winner', '')
     rs.setdefault('last_shot', '')
@@ -414,7 +413,6 @@ def _gun_clear_shot(room, survived=False):
     rs['shot_player_id'] = ''
     rs['level_id'] = None
     rs['target'] = 0
-    rs['pending'] = None
     rs['log'] = rs['log'][-50:]
     _gun_check_winner(room)
 
@@ -437,8 +435,6 @@ def _gun_view(room):
     state = 'idle'
     if rs.get('winner'):
         state = 'finished'
-    elif rs.get('pending'):
-        state = 'approval'
     elif rs.get('shot_player_id'):
         state = 'playing'
     level = db.session.get(Level, int(rs['level_id'])) if rs.get('level_id') else None
@@ -449,7 +445,6 @@ def _gun_view(room):
         'level': _level_payload(level),
         'lives': {pid: int(n) for pid, n in (rs.get('lives') or {}).items()},
         'out': list(rs.get('out') or []),
-        'pending': rs.get('pending'),
         'winner': rs.get('winner') or '',
         'round_no': int(rs.get('round_no') or 0),
         'log': list(rs.get('log') or [])[-8:],
@@ -497,7 +492,6 @@ def _room_state_dict(code, room, player_id=None):
         'closed': bool(room.get('closed') or False),
         'game': _clean_game(room.get('game')),
         'lives': int(room.get('lives') or DEFAULT_LIVES),
-        'approve': bool(room.get('approve', True)),
         'mode': mode,
         'split_spins': split_spins,
         'max_rounds': int(room.get('max_rounds') or 15),
@@ -651,9 +645,6 @@ def roulette_room_create():
             'mode': mode,
             'game': _clean_game(payload.get('game')),
             'lives': _to_int(payload.get('lives'), DEFAULT_LIVES, 1, 10),
-            # A win claim comes from the player's own client and cannot be
-            # verified server-side, so approval is not optional in gun mode.
-            'approve': True,
             'gun': {},
             'split_spins': split_spins,
             'is_public': is_public,
@@ -792,7 +783,6 @@ def roulette_room_spin():
             rs['shot_player_id'] = victim.get('id') or ''
             rs['level_id'] = level_id
             rs['target'] = _roll_target(room)
-            rs['pending'] = None
             rs['round_no'] = int(rs.get('round_no') or 0) + 1
             room['updated_at'] = now_ts
             snapshot = _room_snapshot(code, room, player_id)
@@ -851,7 +841,7 @@ def roulette_room_spin():
 
 @roulette_bp.route('/api/roulette/room/gun/result', methods=['POST'])
 def roulette_room_gun_result():
-    """The player under the gun reports the outcome; the owner may have to approve it."""
+    """The player under the gun reports the outcome."""
     user, err = _require_user()
     if err:
         return jsonify({'error': err[0]}), err[1]
@@ -869,9 +859,6 @@ def roulette_room_gun_result():
         rs = _gun_state(room)
         if (rs.get('shot_player_id') or '') != player_id:
             return jsonify({'error': 'not_your_shot'}), 403
-        if rs.get('pending'):
-            return jsonify({'error': 'awaiting_approval'}), 400
-        claimed_percentage = None
         if _clean_mode(room.get('mode')) == 'percent' and payload.get('percentage') is not None:
             try:
                 percentage = float(payload.get('percentage'))
@@ -880,14 +867,11 @@ def roulette_room_gun_result():
             except Exception:
                 return jsonify({'error': 'bad_request'}), 400
             percentage = min(100.0, max(0.0, percentage))
-            claimed_percentage = percentage
             won = percentage >= int(rs.get('target') or 0)
         else:
             won = _to_bool(payload.get('won'))
-        # The client reports the outcome; only a human can confirm it. A win
-        # always waits for the owner, whatever the room setting says.
         if won:
-            rs['pending'] = {'player_id': player_id, 'percentage': claimed_percentage}
+            _gun_clear_shot(room, survived=True)
         else:
             _gun_lose_life(room, player_id, 'failed the level')
             _gun_clear_shot(room)
@@ -918,40 +902,6 @@ def roulette_room_gun_decline():
             return jsonify({'error': 'not_your_shot'}), 403
         _gun_lose_life(room, player_id, 'declined')
         _gun_clear_shot(room)
-        room['updated_at'] = now_ts
-        snapshot = _room_snapshot(code, room, player_id)
-    return jsonify(snapshot)
-
-
-@roulette_bp.route('/api/roulette/room/gun/approve', methods=['POST'])
-def roulette_room_gun_approve():
-    """Owner confirms the shot player really beat the level (or rejects the claim)."""
-    user, err = _require_user()
-    if err:
-        return jsonify({'error': err[0]}), err[1]
-    payload = request.get_json(silent=True) or {}
-    code = (payload.get('code') or '').upper().strip()
-    if not code:
-        return jsonify({'error': 'bad_request'}), 400
-    player_id, _ = _request_player(None, None)
-    approve = _to_bool(payload.get('approve', True))
-    now_ts = time.time()
-    with ROULETTE_ROOMS_LOCK:
-        _room_cleanup(now_ts)
-        room = ROULETTE_ROOMS.get(code)
-        if not room or _clean_game(room.get('game')) != 'gun':
-            return jsonify({'error': 'not_found'}), 404
-        if not _is_room_owner(room, player_id) and not _is_staff():
-            return jsonify({'error': 'owner_only'}), 403
-        rs = _gun_state(room)
-        pending = rs.get('pending')
-        if not pending:
-            return jsonify({'error': 'nothing_pending'}), 400
-        if approve:
-            _gun_clear_shot(room, survived=True)
-        else:
-            _gun_lose_life(room, pending.get('player_id') or '', 'result rejected')
-            _gun_clear_shot(room)
         room['updated_at'] = now_ts
         snapshot = _room_snapshot(code, room, player_id)
     return jsonify(snapshot)
