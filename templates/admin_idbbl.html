@@ -44,7 +44,7 @@
                             {{ 'Unapprove' if img.is_approved else 'Approve' }}
                         </button>
                     </form>
-                    <form action="{{ url_for('admin.admin_idbbl_delete', img_id=img.id) }}" method="POST" onsubmit="return confirm('Delete this image?')">
+                    <form action="{{ url_for('admin.admin_idbbl_delete', img_id=img.id) }}" method="POST" data-confirm="Delete this image?">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="text-xs px-2 py-1 rounded bg-red-700 hover:bg-red-600 text-white">Delete</button>
                     </form>

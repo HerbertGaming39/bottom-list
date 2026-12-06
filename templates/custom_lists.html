@@ -44,7 +44,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.getElementById('list_search')?.addEventListener('input', function(e) {
     const q = e.target.value.toLowerCase();
     document.querySelectorAll('.list-item-card').forEach(card => {

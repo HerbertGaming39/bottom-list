@@ -155,7 +155,7 @@
         {% endif %}
     </div>
 </div>
-<script>
+<script nonce="{{ csp_nonce() }}">
 ;(function() {
     const globalEl = document.getElementById('notif-global')
     const rouletteEl = document.getElementById('notif-roulette')
@@ -201,7 +201,7 @@
 </script>
 {% if session.get('pending_totp_secret') %}
 <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs@master/qrcode.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function() {
     var el = document.getElementById('totp-qr')
     if (!el || typeof QRCode === 'undefined') return

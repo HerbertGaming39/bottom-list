@@ -157,7 +157,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function() {
     function esc(s) {
         return (s || '').toString().replace(/[&<>"']/g, function(c) {

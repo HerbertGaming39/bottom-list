@@ -69,7 +69,9 @@ class User(UserMixin, db.Model):
     is_donor = db.Column(db.Boolean, default=False)
     scheduled_deletion_at = db.Column(db.DateTime, nullable=True)
     username_changed_at = db.Column(db.DateTime, nullable=True)
-    totp_secret = db.Column(db.String(64), nullable=True)
+    # Encrypted (Fernet) when set; legacy rows may still hold a plaintext
+    # Base32 seed and are upgraded on the next successful verification.
+    totp_secret = db.Column(db.String(255), nullable=True)
     totp_last_counter = db.Column(db.Integer, nullable=True)
     password_changed_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utcnow)

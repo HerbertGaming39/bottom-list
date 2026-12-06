@@ -207,7 +207,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 const graphs = {{ graphs|tojson }}
 function makeLineChart(canvasId, labels, data, color) {
     const el = document.getElementById(canvasId)

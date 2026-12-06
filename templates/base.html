@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
-    <script>
+    <script nonce="{{ csp_nonce() }}">
     tailwind.config = {
         theme: {
             extend: {
@@ -833,7 +833,7 @@
     </div>
 
     <!-- â”€â”€ Scripts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
-    <script>
+    <script nonce="{{ csp_nonce() }}">
     (function() {
         /* Avatar dropdown */
         var avatarBtn = document.getElementById('avatarBtn');
@@ -969,7 +969,7 @@
             </div>
         </div>
     </div>
-    <script>
+    <script nonce="{{ csp_nonce() }}">
     (function() {
         var modal = document.getElementById('twofa-nudge')
         if (!modal) return
@@ -992,5 +992,26 @@
     })()
     </script>
     {% endif %}
+    <script nonce="{{ csp_nonce() }}">
+    (function () {
+        // Destructive forms and buttons declare their prompt with data-confirm
+        // instead of an inline handler. This keeps the CSP free of inline
+        // script while still guarding every delete/approve action.
+        function messageFor(node) {
+            if (!node || node.nodeType !== 1) return ''
+            return node.getAttribute('data-confirm') || ''
+        }
+        document.addEventListener('submit', function (ev) {
+            var form = ev.target
+            if (!form || form.tagName !== 'FORM') return
+            var submitter = ev.submitter || document.activeElement
+            var msg = messageFor(submitter) || messageFor(form)
+            if (msg && !window.confirm(msg)) {
+                ev.preventDefault()
+                ev.stopImmediatePropagation()
+            }
+        }, true)
+    })()
+    </script>
 </body>
 </html>

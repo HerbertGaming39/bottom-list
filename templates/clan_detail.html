@@ -37,14 +37,14 @@
                 {% endif %}
             {% endif %}
             {% if is_member and not is_owner %}
-                <form method="POST" action="" onsubmit="return confirm('Leave this clan?');">
+                <form method="POST" action="" data-confirm="Leave this clan?">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="leave">
                     <button type="submit" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded">Leave</button>
                 </form>
             {% endif %}
             {% if is_owner %}
-                <form method="POST" action="" onsubmit="return confirm('Disband this clan? This removes all members.');">
+                <form method="POST" action="" data-confirm="Disband this clan? This removes all members.">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="disband">
                     <button type="submit" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded">Disband</button>
@@ -68,13 +68,13 @@
                             <span class="text-xs text-amber-300 bg-amber-600/20 border border-amber-700/40 px-2 py-0.5 rounded-full">Owner</span>
                         {% endif %}
                         {% if is_owner and clan.owner_user_id != u.id %}
-                            <form method="POST" action="" class="inline-flex" onsubmit="return confirm('Kick {{ u.username }}?');">
+                            <form method="POST" action="" class="inline-flex" data-confirm="Kick {{ u.username }}?">
                                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="action" value="kick_member">
                                 <input type="hidden" name="user_id" value="{{ u.id }}">
                                 <button type="submit" class="text-xs bg-slate-700 hover:bg-slate-600 text-white px-2 py-1 rounded">Kick</button>
                             </form>
-                            <form method="POST" action="" class="inline-flex" onsubmit="return confirm('Transfer ownership to {{ u.username }}?');">
+                            <form method="POST" action="" class="inline-flex" data-confirm="Transfer ownership to {{ u.username }}?">
                                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="action" value="transfer_owner">
                                 <input type="hidden" name="user_id" value="{{ u.id }}">

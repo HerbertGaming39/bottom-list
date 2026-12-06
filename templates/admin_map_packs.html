@@ -48,7 +48,7 @@
                         <div class="text-xs text-gray-400 truncate mt-1">Level IDs: {{ mp.level_ids }}</div>
                     </div>
                 </div>
-                <form action="{{ url_for('admin.admin_map_packs') }}" method="POST" onsubmit="return confirm('Delete this map pack?')">
+                <form action="{{ url_for('admin.admin_map_packs') }}" method="POST" data-confirm="Delete this map pack?">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="delete">
                     <input type="hidden" name="id" value="{{ mp.id }}">

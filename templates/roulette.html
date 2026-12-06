@@ -262,10 +262,7 @@
               <input id="split-spins" type="checkbox" class="h-4 w-4 accent-purple-600">
               Everyone gets their own level
             </label>
-            <label class="text-sm text-gray-300 flex items-center gap-2">
-              <input id="room-approve" type="checkbox" class="h-4 w-4 accent-purple-600" checked>
-              Owner approves wins
-            </label>
+            <div class="text-xs text-gray-500 basis-full">Gun wins always need the room owner to approve them before they count.</div>
           </div>
         </div>
 
@@ -326,7 +323,7 @@
   </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 const TAGS = {{ roulette_tags|tojson }};
 const AUTH_USER_ID = {{ auth_user_id|tojson }};
 const AUTH_USERNAME = {{ auth_username|tojson }};
@@ -375,7 +372,6 @@ const requireProofInput = el('require-proof');
 const splitSpinsInput = el('split-spins');
 const roomGameSelect = el('room-game');
 const roomLivesInput = el('room-lives');
-const roomApproveInput = el('room-approve');
 const gunWrap = el('gun-wrap');
 const wheelStage = el('wheel-stage');
 const rrPlayers = el('rr-players');
@@ -1098,7 +1094,6 @@ function syncRoomUi() {
       roomModeSelect.value = room.mode || 'beat';
       roomGameSelect.value = room.game || 'classic';
       roomLivesInput.value = room.lives || 3;
-      roomApproveInput.checked = room.approve !== false;
       maxRoundsInput.value = room.max_rounds;
       maxAttemptsInput.value = room.max_attempts;
       roomPublicInput.checked = !!room.is_public;
@@ -1433,7 +1428,6 @@ async function saveRoomSettings() {
       mode: roomModeSelect.value,
       game: roomGameSelect.value,
       lives: Number(roomLivesInput.value || 3),
-      approve: roomApproveInput.checked,
       max_rounds: Number(maxRoundsInput.value || 15),
       max_attempts: Number(maxAttemptsInput.value || 10),
       require_proof: requireProofInput.checked,
@@ -1527,7 +1521,7 @@ function scheduleRoomSave() {
 }
 
 for (const input of [roomListTypeSelect, roomVerifiedModeSelect, roomTopMinInput, roomTopMaxInput,
-                     roomModeSelect, roomGameSelect, roomLivesInput, roomApproveInput,
+                     roomModeSelect, roomGameSelect, roomLivesInput,
                      maxRoundsInput, maxAttemptsInput, roomPublicInput,
                      requireProofInput, splitSpinsInput]) {
   if (!input) continue;

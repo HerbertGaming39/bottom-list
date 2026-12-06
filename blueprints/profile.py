@@ -297,7 +297,7 @@ def settings():
             return redirect(url_for('profile.settings'))
 
         if action == '2fa_enable':
-            from utils.security import totp_verify
+            from utils.security import totp_verify, encrypt_totp_secret
             secret = session.get('pending_totp_secret') or ''
             code = (request.form.get('totp_code') or '').strip()
             if not secret:
@@ -306,7 +306,9 @@ def settings():
             if not totp_verify(secret, code):
                 flash('That code was not valid. Try again.', 'danger')
                 return redirect(url_for('profile.settings'))
-            current_user.totp_secret = secret
+            # Never store the Base32 seed in the clear: a copied database row
+            # would otherwise let someone generate valid codes forever.
+            current_user.totp_secret = encrypt_totp_secret(secret)
             current_user.password_changed_at = utcnow()  # log out other sessions too
             db.session.commit()
             session.pop('pending_totp_secret', None)

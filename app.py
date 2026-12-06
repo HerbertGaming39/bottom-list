@@ -27,7 +27,7 @@ from auxiliary.settings_helpers import (
 
 from auxiliary.discord_webhooks import announce_site_launch, announce_site_shutdown, add_site_log
 from utils.security import (
-    get_csrf_token, validate_csrf, add_security_headers,
+    get_csrf_token, validate_csrf, add_security_headers, _csp_nonce,
     get_captcha_provider, get_captcha_site_key, _safe_redirect_target,
 )
 
@@ -41,6 +41,13 @@ application = app          # WSGI alias
 from werkzeug.middleware.proxy_fix import ProxyFix
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=0, x_port=0, x_prefix=0)
 app.config.setdefault('PREFERRED_URL_SCHEME', 'https')
+
+
+@app.context_processor
+def _inject_csp_nonce():
+    # Templates tag their inline scripts with this value; the after_request hook
+    # puts the same nonce into the CSP header.
+    return {'csp_nonce': _csp_nonce}
 
 # ── Logging setup ──────────────────────────────────────────────────────────────
 _log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs')

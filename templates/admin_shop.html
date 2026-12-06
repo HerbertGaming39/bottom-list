@@ -94,7 +94,7 @@
                         </div>
                         <button type="submit" class="bg-green-700 hover:bg-green-600 text-white text-sm px-3 py-2 rounded">Save</button>
                     </form>
-                    <form action="{{ url_for('admin.admin_shop_delete', item_id=item.id) }}" method="POST" onsubmit="return confirm('Delete this item? Users who purchased it will lose it.')">
+                    <form action="{{ url_for('admin.admin_shop_delete', item_id=item.id) }}" method="POST" data-confirm="Delete this item? Users who purchased it will lose it.">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded">Delete</button>
                     </form>

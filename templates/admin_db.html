@@ -277,19 +277,19 @@
                     </form>
                     {% elif active_tab == 'operations' %}
                     <div class="space-y-4">
-                        <form method="POST" class="pma-filter" onsubmit="return confirm('Empty this table?')">
+                        <form method="POST" class="pma-filter" data-confirm="Empty this table?">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="action" value="empty">
                             <button class="pma-btn yellow" type="submit">Empty</button>
                             <span class="pma-mini">Delete all rows from this table.</span>
                         </form>
-                        <form method="POST" class="pma-filter" onsubmit="return confirm('Run VACUUM? This may lock the DB briefly.')">
+                        <form method="POST" class="pma-filter" data-confirm="Run VACUUM? This may lock the DB briefly.">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="action" value="vacuum">
                             <button class="pma-btn gray" type="submit">Optimize (VACUUM)</button>
                             <span class="pma-mini">Reclaim free space (SQLite).</span>
                         </form>
-                        <form method="POST" class="space-y-2" onsubmit="return confirm('DROP TABLE is permanent. Continue?')">
+                        <form method="POST" class="space-y-2" data-confirm="DROP TABLE is permanent. Continue?">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <input type="hidden" name="action" value="drop">
                             <div class="pma-mini">To drop the table, type DROP and the table name.</div>
@@ -350,7 +350,7 @@
                                     {% endfor %}
                                     <td>
                                         {% if row.get('id') %}
-                                        <form action="{{ url_for('admin.admin_db_delete', model_name=selected, row_id=row['id']) }}" method="POST" class="inline" onsubmit="return confirm('Delete {{ selected }} #{{ row['id'] }}?')">
+                                        <form action="{{ url_for('admin.admin_db_delete', model_name=selected, row_id=row['id']) }}" method="POST" class="inline" data-confirm="Delete {{ selected }} #{{ row['id'] }}?">
                                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                                             <button type="submit" class="pma-link">Delete</button>
                                         </form>
@@ -380,7 +380,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.getElementById('db-table-filter')?.addEventListener('input', function(e) {
     const q = (e.target.value || '').toLowerCase()
     document.querySelectorAll('.db-table-link').forEach(a => {

@@ -37,7 +37,7 @@
                             <a href="{{ url_for('main.event_detail', event_id=ev.id) }}" class="text-blue-400 hover:text-blue-300">View</a>
                             <span>{{ 'published' if ev.is_published else 'hidden' }}</span>
                             <span>{{ ev.created_at.strftime('%Y-%m-%d %H:%M') if ev.created_at else '' }}</span>
-                            <form action="{{ url_for('admin.admin_events_delete', event_id=ev.id) }}" method="POST" class="inline" onsubmit="return confirm('Delete this event?')">
+                            <form action="{{ url_for('admin.admin_events_delete', event_id=ev.id) }}" method="POST" class="inline" data-confirm="Delete this event?">
                                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="text-red-400 hover:text-red-300 hover:underline">Delete</button>
                             </form>
@@ -58,7 +58,7 @@
                             <textarea name="body" rows="8" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm w-full" required>{{ ev.body }}</textarea>
                             <button type="submit" class="bg-green-700 hover:bg-green-600 text-white text-sm px-3 py-2 rounded">Save</button>
                         </form>
-                        <form action="{{ url_for('admin.admin_events_delete', event_id=ev.id) }}" method="POST" onsubmit="return confirm('Delete this event?')">
+                        <form action="{{ url_for('admin.admin_events_delete', event_id=ev.id) }}" method="POST" data-confirm="Delete this event?">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded">Delete</button>
                         </form>

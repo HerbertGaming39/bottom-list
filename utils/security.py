@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import json
 
-from flask import request, session, abort, redirect, url_for, flash
+from flask import request, session, abort, redirect, url_for, flash, g
 from werkzeug.utils import secure_filename
 
 from auxiliary.settings_helpers import get_setting
@@ -271,6 +271,35 @@ def save_uploaded_file(f, folder: str, allowed_exts: set, want_mime_prefix: str)
 
 # ── Security response headers ─────────────────────────────────────────────────
 
+_SCRIPT_HOSTS = (
+    "https://hcaptcha.com https://*.hcaptcha.com "
+    "https://www.google.com https://www.recaptcha.net "
+    "https://www.youtube.com https://www.youtube-nocookie.com "
+    "https://fonts.googleapis.com "
+    "https://cdn.tailwindcss.com "
+    "https://cdn.jsdelivr.net "
+    "https://html2canvas.hertzen.com"
+)
+
+
+def _csp_nonce() -> str:
+    """Per-response CSP nonce shared by the header and the templates.
+
+    The value is cached on ``g`` so the nonce written into <script> tags during
+    rendering is the same one the after_request hook sends in the policy. If it
+    is called outside a request (no app context) an empty string is returned and
+    the policy falls back to allowing inline scripts.
+    """
+    try:
+        nonce = getattr(g, 'csp_nonce', None)
+        if not nonce:
+            nonce = secrets.token_urlsafe(16)
+            g.csp_nonce = nonce
+        return nonce
+    except Exception:
+        return ''
+
+
 def add_security_headers(resp):
     try:
         resp.headers['X-Content-Type-Options'] = 'nosniff'
@@ -295,6 +324,15 @@ def add_security_headers(resp):
             resp.headers.pop('Server', None)
             resp.headers.pop('X-Powered-By', None)
         if resp.mimetype and resp.mimetype.startswith('text/html'):
+            nonce = _csp_nonce()
+            if nonce:
+                # Inline <script> blocks must carry the nonce. 'unsafe-inline' is
+                # omitted from script-src/script-src-elem, so an injected script
+                # tag cannot run even if some future sink stops escaping.
+                script_src = f"'self' 'nonce-{nonce}' {_SCRIPT_HOSTS}"
+            else:
+                # No request context: keep the page usable rather than blank.
+                script_src = f"'self' 'unsafe-inline' {_SCRIPT_HOSTS}"
             resp.headers['Content-Security-Policy'] = (
                 "default-src 'self'; "
                 "base-uri 'self'; "
@@ -306,14 +344,11 @@ def add_security_headers(resp):
                 "https://www.youtube.com https://www.youtube-nocookie.com; "
                 "media-src 'self'; "
                 "font-src 'self' https://fonts.gstatic.com; "
-                "script-src 'self' 'unsafe-inline' "
-                "https://hcaptcha.com https://*.hcaptcha.com "
-                "https://www.google.com https://www.recaptcha.net "
-                "https://www.youtube.com https://www.youtube-nocookie.com "
-                "https://fonts.googleapis.com "
-                "https://cdn.tailwindcss.com "
-                "https://cdn.jsdelivr.net "
-                "https://html2canvas.hertzen.com; "
+                f"script-src {script_src}; "
+                f"script-src-elem {script_src}; "
+                # Confirmation/modal handlers written as attributes still need
+                # this; only script *elements* are nonce-locked.
+                "script-src-attr 'unsafe-inline'; "
                 "style-src 'self' 'unsafe-inline' "
                 "https://fonts.googleapis.com "
                 "https://hcaptcha.com https://*.hcaptcha.com; "
@@ -461,6 +496,9 @@ def totp_verify_counter(secret: str, code: str, window: int = 1):
     """
     if not secret or not (code or '').strip().isdigit() or len(code.strip()) != 6:
         return None
+    secret = decrypt_totp_secret(secret)
+    if not secret:
+        return None
     import time as _time
     counter = int(_time.time()) // 30
     code = code.strip()
@@ -478,6 +516,7 @@ def totp_verify(secret: str, code: str, window: int = 1) -> bool:
 
 def totp_provisioning_uri(secret: str, account: str, issuer: str = 'The Bottom List') -> str:
     from urllib.parse import quote as _quote
+    secret = decrypt_totp_secret(secret)
     pad = '=' * ((8 - len(secret) % 8) % 8)
     return (
         f'otpauth://totp/{_quote(issuer)}:{_quote(account)}'
@@ -551,3 +590,30 @@ def decrypt_token(encrypted: str) -> str:
         return get_fernet().decrypt(encrypted.encode()).decode()
     except Exception:
         return ''
+
+
+_TOTP_ENC_PREFIX = 'enc1:'
+
+
+# ── TOTP secrets at rest ───────────────────────────────────────────────────────
+# A TOTP secret is as sensitive as a password: whoever reads it can mint valid
+# codes forever. Store it encrypted with the same key as other DB secrets, and
+# accept legacy plaintext rows so existing 2FA users keep working.
+
+def encrypt_totp_secret(secret: str) -> str:
+    if not secret:
+        return ''
+    return _TOTP_ENC_PREFIX + encrypt_token(secret)
+
+
+def decrypt_totp_secret(stored: str) -> str:
+    stored = (stored or '').strip()
+    if not stored:
+        return ''
+    if stored.startswith(_TOTP_ENC_PREFIX):
+        return decrypt_token(stored[len(_TOTP_ENC_PREFIX):])
+    return stored  # legacy plaintext Base32 secret
+
+
+def totp_secret_is_encrypted(stored: str) -> bool:
+    return bool(stored) and str(stored).startswith(_TOTP_ENC_PREFIX)

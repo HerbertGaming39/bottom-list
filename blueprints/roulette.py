@@ -5,6 +5,7 @@ Rooms live in memory (one process). Filters use list position ranges instead of
 fixed "top N" buckets, platformer levels are selectable, and tags come from the
 level table so nothing on the site is missing from the picker.
 """
+import math
 import os
 import secrets
 import string
@@ -650,7 +651,9 @@ def roulette_room_create():
             'mode': mode,
             'game': _clean_game(payload.get('game')),
             'lives': _to_int(payload.get('lives'), DEFAULT_LIVES, 1, 10),
-            'approve': _to_bool(payload.get('approve', True)),
+            # A win claim comes from the player's own client and cannot be
+            # verified server-side, so approval is not optional in gun mode.
+            'approve': True,
             'gun': {},
             'split_spins': split_spins,
             'is_public': is_public,
@@ -868,18 +871,23 @@ def roulette_room_gun_result():
             return jsonify({'error': 'not_your_shot'}), 403
         if rs.get('pending'):
             return jsonify({'error': 'awaiting_approval'}), 400
+        claimed_percentage = None
         if _clean_mode(room.get('mode')) == 'percent' and payload.get('percentage') is not None:
             try:
                 percentage = float(payload.get('percentage'))
+                if not math.isfinite(percentage):
+                    raise ValueError('non-finite')
             except Exception:
                 return jsonify({'error': 'bad_request'}), 400
+            percentage = min(100.0, max(0.0, percentage))
+            claimed_percentage = percentage
             won = percentage >= int(rs.get('target') or 0)
         else:
             won = _to_bool(payload.get('won'))
-        if won and bool(room.get('approve', True)):
-            rs['pending'] = {'player_id': player_id, 'percentage': payload.get('percentage')}
-        elif won:
-            _gun_clear_shot(room, survived=True)
+        # The client reports the outcome; only a human can confirm it. A win
+        # always waits for the owner, whatever the room setting says.
+        if won:
+            rs['pending'] = {'player_id': player_id, 'percentage': claimed_percentage}
         else:
             _gun_lose_life(room, player_id, 'failed the level')
             _gun_clear_shot(room)
@@ -1069,8 +1077,6 @@ def roulette_room_config():
             if int(room.get('lives') or 0) != lives:
                 room['lives'] = lives
                 room['gun'] = {}
-        if 'approve' in payload:
-            room['approve'] = _to_bool(payload.get('approve'))
         if 'is_public' in payload:
             room['is_public'] = False if room.get('closed') else _to_bool(payload.get('is_public'))
         if changed_pool:

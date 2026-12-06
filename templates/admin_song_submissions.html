@@ -97,7 +97,7 @@
                     </form>
                     {% endif %}
 
-                    <form action="{{ url_for('admin.delete_song_submission', sub_id=sub.id) }}" method="POST" class="inline" onsubmit="return confirm('Delete this submission permanently?')">
+                    <form action="{{ url_for('admin.delete_song_submission', sub_id=sub.id) }}" method="POST" class="inline" data-confirm="Delete this submission permanently?">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1.5 rounded text-sm">&times;</button>
                     </form>

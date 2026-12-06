@@ -64,8 +64,12 @@ def _totp_ok(user, code: str) -> bool:
     is not greater than the last accepted one is rejected. That closes replay
     inside the +/-1 step drift window (a code stays valid ~90s otherwise).
     """
-    from utils.security import totp_verify_counter
-    counter = totp_verify_counter(getattr(user, 'totp_secret', None), code)
+    from utils.security import (
+        totp_verify_counter, encrypt_totp_secret, decrypt_totp_secret,
+        totp_secret_is_encrypted,
+    )
+    raw_secret = getattr(user, 'totp_secret', None)
+    counter = totp_verify_counter(raw_secret, code)
     if counter is None:
         return False
     try:
@@ -75,6 +79,10 @@ def _totp_ok(user, code: str) -> bool:
     if counter <= last:
         return False
     try:
+        if raw_secret and not totp_secret_is_encrypted(raw_secret):
+            # Plaintext row from before encryption: re-save it encrypted now that
+            # we know the secret is valid, then mark this code as used.
+            user.totp_secret = encrypt_totp_secret(decrypt_totp_secret(raw_secret))
         user.totp_last_counter = counter
         db.session.commit()
     except Exception:

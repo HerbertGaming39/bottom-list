@@ -60,13 +60,13 @@
             <div class="flex flex-wrap gap-2 mb-4">
                 <span class="text-xs text-gray-400 self-center mr-1">Auto-number:</span>
                 {% for lt, label in [('main', 'Main'), ('challenge', 'Challenge'), ('platformer', 'Platformer')] %}
-                <form action="{{ url_for('admin.auto_number_levels') }}" method="POST" class="inline-block" onsubmit="return confirm('Renumber all verified {{ label }} levels sequentially?')">
+                <form action="{{ url_for('admin.auto_number_levels') }}" method="POST" class="inline-block" data-confirm="Renumber all verified {{ label }} levels sequentially?">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="list_type" value="{{ lt }}">
                     <input type="hidden" name="is_verified" value="1">
                     <button type="submit" class="text-xs px-2 py-1 rounded bg-emerald-800 text-emerald-200 hover:bg-emerald-700 transition-colors">{{ label }} (V)</button>
                 </form>
-                <form action="{{ url_for('admin.auto_number_levels') }}" method="POST" class="inline-block" onsubmit="return confirm('Renumber all unverified {{ label }} levels sequentially?')">
+                <form action="{{ url_for('admin.auto_number_levels') }}" method="POST" class="inline-block" data-confirm="Renumber all unverified {{ label }} levels sequentially?">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="list_type" value="{{ lt }}">
                     <input type="hidden" name="is_verified" value="0">
@@ -114,7 +114,7 @@
                         <td class="py-2 flex items-center space-x-2">
                             {% if has_perm(current_user, 'manage_levels') %}
                             <a href="{{ url_for('admin.edit_level', level_id=level.id) }}" class="text-blue-400 hover:text-blue-300 text-xs bg-slate-800 px-2 py-1 rounded">Edit</a>
-                            <form action="{{ url_for('admin.delete_level', level_id=level.id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete this level? ALL records for this level will also be deleted.')">
+                            <form action="{{ url_for('admin.delete_level', level_id=level.id) }}" method="POST" class="inline-block" data-confirm="Delete this level? ALL records for this level will also be deleted.">
                                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="text-red-400 hover:text-red-300 text-xs bg-slate-800 px-2 py-1 rounded">Delete</button>
                             </form>
@@ -152,8 +152,8 @@
                             Select all
                         </label>
                         <button type="submit" name="bulk_action" value="approve" class="bg-green-700 hover:bg-green-600 text-white text-sm px-3 py-2 rounded">Approve selected</button>
-                        <button type="submit" name="bulk_action" value="reject" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded" onclick="return confirm('Reject selected records?')">Reject selected</button>
-                        <button type="submit" name="bulk_action" value="clear_video" class="bg-yellow-700 hover:bg-yellow-600 text-white text-sm px-3 py-2 rounded" onclick="return confirm('Clear video URLs for selected records?')">Clear video selected</button>
+                        <button type="submit" name="bulk_action" value="reject" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded" data-confirm="Reject selected records?">Reject selected</button>
+                        <button type="submit" name="bulk_action" value="clear_video" class="bg-yellow-700 hover:bg-yellow-600 text-white text-sm px-3 py-2 rounded" data-confirm="Clear video URLs for selected records?">Clear video selected</button>
                     </div>
                 {% endif %}
                 {% for record in pending_records %}
@@ -190,7 +190,7 @@
                         <button type="submit" formaction="{{ url_for('admin.reject_record', record_id=record.id) }}" formmethod="post" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Reject</button>
                         <a href="{{ url_for('admin.admin_edit_record', record_id=record.id) }}" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm transition-colors">Edit</a>
                         <button type="submit" formaction="{{ url_for('admin.clear_record_video', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded text-sm transition-colors">Clear Video</button>
-                        <button type="submit" formaction="{{ url_for('admin.delete_record', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this record permanently?')">Delete</button>
+                        <button type="submit" formaction="{{ url_for('admin.delete_record', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors" data-confirm="Delete this record permanently?">Delete</button>
                     </div>
                     {% endif %}
                 </div>
@@ -244,7 +244,7 @@
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors">Reject</button>
                         </form>
-                        <form action="{{ url_for('admin.delete_level_submission', sub_id=sub.id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete this submission permanently?')">
+                        <form action="{{ url_for('admin.delete_level_submission', sub_id=sub.id) }}" method="POST" class="inline-block" data-confirm="Delete this submission permanently?">
                             <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors">Delete</button>
                         </form>
@@ -285,7 +285,7 @@
                         <button type="submit" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors">Approve</button>
                     </form>
                     <a href="{{ url_for('admin.admin_edit_record', record_id=record.id) }}" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm transition-colors">Edit</a>
-                    <form action="{{ url_for('admin.delete_record', record_id=record.id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete this record permanently?')">
+                    <form action="{{ url_for('admin.delete_record', record_id=record.id) }}" method="POST" class="inline-block" data-confirm="Delete this record permanently?">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors">Delete</button>
                     </form>
@@ -330,8 +330,8 @@
                             <input type="checkbox" id="select-all-approved-records" class="h-4 w-4 accent-green-600">
                             Select all
                         </label>
-                        <button type="submit" name="bulk_action" value="clear_video" class="bg-yellow-700 hover:bg-yellow-600 text-white text-sm px-3 py-2 rounded" onclick="return confirm('Clear video URLs for selected approved records?')">Clear video selected</button>
-                        <button type="submit" name="bulk_action" value="delete" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded" onclick="return confirm('Delete selected approved records? Points will be adjusted.')">Delete selected</button>
+                        <button type="submit" name="bulk_action" value="clear_video" class="bg-yellow-700 hover:bg-yellow-600 text-white text-sm px-3 py-2 rounded" data-confirm="Clear video URLs for selected approved records?">Clear video selected</button>
+                        <button type="submit" name="bulk_action" value="delete" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded" data-confirm="Delete selected approved records? Points will be adjusted.">Delete selected</button>
                     </div>
                 {% endif %}
                 {% for record in approved_records %}
@@ -367,7 +367,7 @@
                         </label>
                         <a href="{{ url_for('admin.admin_edit_record', record_id=record.id) }}" class="admin-extra-detail bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm transition-colors">Edit</a>
                         <button type="submit" formaction="{{ url_for('admin.clear_record_video', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded text-sm transition-colors">Clear Video</button>
-                        <button type="submit" formaction="{{ url_for('admin.delete_record', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="return confirm('Delete this approved record? Points will be adjusted.')">Delete</button>
+                        <button type="submit" formaction="{{ url_for('admin.delete_record', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" data-confirm="Delete this approved record? Points will be adjusted.">Delete</button>
                     </div>
                     {% endif %}
                 </div>
@@ -704,19 +704,19 @@
             <button type="button" class="text-xs px-2 py-1 rounded bg-slate-800 text-gray-200 hover:bg-slate-700 panel-toggle" data-panel="maintenance-panel">Hide</button>
         </div>
         <div id="maintenance-panel" class="space-y-5">
-            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" onsubmit="return confirm('Recalculate all user points now?')" data-require-puzzle="1">
+            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" data-confirm="Recalculate all user points now?" data-require-puzzle="1">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="recalc_points">
                 <button type="submit" class="bg-emerald-700 hover:bg-emerald-600 text-white text-sm px-3 py-2 rounded">Recalculate all user points</button>
             </form>
 
-            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" onsubmit="return confirm('Backfill bcoins for existing users based on their approved records?')" data-require-puzzle="1">
+            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" data-confirm="Backfill bcoins for existing users based on their approved records?" data-require-puzzle="1">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="backfill_bcoins">
                 <button type="submit" class="bg-yellow-700 hover:bg-yellow-600 text-white text-sm px-3 py-2 rounded">Backfill Bcoins</button>
             </form>
 
-            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" onsubmit="return confirm('Create a database backup now?')" data-require-puzzle="1">
+            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" data-confirm="Create a database backup now?" data-require-puzzle="1">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="backup_now">
                 <button type="submit" class="bg-green-700 hover:bg-green-600 text-white text-sm px-3 py-2 rounded">Create database backup now</button>
@@ -732,13 +732,13 @@
                 </div>
             </form>
 
-            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" onsubmit="return confirm('Run schema check now?')" data-require-puzzle="1">
+            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" data-confirm="Run schema check now?" data-require-puzzle="1">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="ensure_schema">
                 <button type="submit" class="bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-2 rounded">Run schema check</button>
             </form>
 
-            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" class="space-y-3" onsubmit="return confirm('Expire old pending items? This will reject them.')" data-require-puzzle="1">
+            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" class="space-y-3" data-confirm="Expire old pending items? This will reject them." data-require-puzzle="1">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="expire_pending">
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
@@ -758,7 +758,7 @@
                 <button type="submit" class="bg-red-700 hover:bg-red-600 text-white text-sm px-3 py-2 rounded">Expire pending</button>
             </form>
 
-            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" class="space-y-3" onsubmit="return confirm('Clear proof for records in this date range?')" data-require-puzzle="1">
+            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" class="space-y-3" data-confirm="Clear proof for records in this date range?" data-require-puzzle="1">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="clear_proof_range">
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
@@ -774,7 +774,7 @@
                 </div>
             </form>
 
-            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" class="space-y-3" onsubmit="return confirm('Prune old logs? This cannot be undone.')" data-require-puzzle="1">
+            <form action="{{ url_for('admin.admin_dashboard') }}" method="POST" class="space-y-3" data-confirm="Prune old logs? This cannot be undone." data-require-puzzle="1">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="prune_logs">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
@@ -834,7 +834,7 @@
                         <div class="text-white font-semibold">{{ post.title }}</div>
                         <div class="text-xs text-gray-400 mt-1">{{ post.created_at.strftime('%Y-%m-%d %H:%M') }}</div>
                     </div>
-                    <form action="{{ url_for('admin.admin_news_delete', post_id=post.id) }}" method="POST" onsubmit="return confirm('Delete this news post?')" data-require-puzzle="1">
+                    <form action="{{ url_for('admin.admin_news_delete', post_id=post.id) }}" method="POST" data-confirm="Delete this news post?" data-require-puzzle="1">
                         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                         <button type="submit" class="text-xs px-2 py-1 rounded bg-red-700 text-white hover:bg-red-600">Delete</button>
                     </form>
@@ -906,7 +906,7 @@
     </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<script>
+<script nonce="{{ csp_nonce() }}">
 const graphs = {{ graphs|tojson }}
 const selectAllPending = document.getElementById('select-all-pending-records')
 if (selectAllPending) {

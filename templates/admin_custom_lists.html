@@ -34,7 +34,7 @@
                     <div class="text-white font-semibold truncate">{{ cl.name }}</div>
                     <div class="text-xs text-gray-400 truncate mt-1">{{ cl.spreadsheet_url }}</div>
                 </div>
-                <form action="{{ url_for('admin.admin_custom_lists') }}" method="POST" onsubmit="return confirm('Delete this custom list?')">
+                <form action="{{ url_for('admin.admin_custom_lists') }}" method="POST" data-confirm="Delete this custom list?">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="delete">
                     <input type="hidden" name="id" value="{{ cl.id }}">

@@ -810,7 +810,7 @@
                     </form>
                 </div>
             </div>
-            <script>
+            <script nonce="{{ csp_nonce() }}">
             (function() {
                 var panel = document.getElementById('filters-panel');
                 var btn = document.getElementById('filters-toggle');
@@ -960,7 +960,7 @@
     </div>
 
     <!-- â”€â”€ Scripts â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ -->
-    <script>
+    <script nonce="{{ csp_nonce() }}">
     (function() {
         /* Avatar dropdown */
         var avatarBtn = document.getElementById('avatarBtn');

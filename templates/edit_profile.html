@@ -96,7 +96,7 @@
     <div class="text-xs text-gray-400 mt-1" id="upload-status">Starting...</div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 document.querySelectorAll('input[type="file"]').forEach(input => {
     input.addEventListener('change', () => {
         const file = input.files[0];
