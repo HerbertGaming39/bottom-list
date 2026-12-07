@@ -245,6 +245,10 @@ def _do_auto_backup():
         finally:
             src_conn.close()
             dst_conn.close()
+        try:
+            os.chmod(dst, 0o600)
+        except Exception:
+            pass
         # Keep the field key with the snapshot, otherwise a restore cannot
         # decrypt TOTP seeds. The backups directory is secret material.
         try:

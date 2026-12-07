@@ -1717,6 +1717,10 @@ def admin_maintenance():
                 src_conn.close()
                 dst_conn.close()
             try:
+                os.chmod(dst, 0o600)
+            except Exception:
+                pass
+            try:
                 from utils.security import backup_db_encryption_key
                 backup_db_encryption_key(dst_dir, os.path.splitext(os.path.basename(dst))[0])
             except Exception:
