@@ -807,6 +807,14 @@ def delete_record(record_id):
     record = Record.query.get_or_404(record_id)
     uname = record.user.username
     user_id = int(record.user_id)
+    old_status = record.status
+    # Claim the row before deleting it. Otherwise an approval that commits
+    # between this read and the delete can pay bcoins for a record that is gone.
+    if not _claim_record_status(record.id, 'deleted', expected_status=old_status):
+        db.session.rollback()
+        flash('That record changed while you were deleting it. Reload and try again.', 'danger')
+        return redirect(url_for('admin.admin_dashboard'))
+    db.session.expire(record)
     level = db.session.get(Level, record.level_id)
     level_name = level.name if level else ''
     # Deleting an approved record must not leave its payout behind.
@@ -931,18 +939,26 @@ def bulk_approve_records():
         db.session.commit()
         flash(f'Cleared video for {cleared} record(s).', 'success')
     elif action == 'delete':
+        deleted = 0
         for rec in records:
+            old = rec.status
+            if not _claim_record_status(rec.id, 'deleted', expected_status=old):
+                continue
+            db.session.expire(rec)
             try:
                 affected_user_ids.add(int(rec.user_id))
             except Exception:
                 pass
+            # Bulk delete must not leave an approved record's payout behind.
+            _revoke_record_bcoins(rec, db.session.get(Level, rec.level_id), commit=False)
             db.session.delete(rec)
+            deleted += 1
         db.session.commit()
         try:
             recalc_user_points_for_users(sorted(list(affected_user_ids)))
         except Exception:
             pass
-        flash(f'Deleted {len(ids)} record(s).', 'success')
+        flash(f'Deleted {deleted} record(s).', 'success')
     else:
         flash('Invalid bulk action.', 'danger')
     return redirect(url_for('admin.admin_dashboard'))
