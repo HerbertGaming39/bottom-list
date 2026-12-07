@@ -1,11 +1,13 @@
 """
 blueprints/leaderboard.py – Leaderboard logic and API endpoints.
 """
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, request, jsonify, abort
+from flask_login import current_user
 
 from config import db
 from models import User, Clan, Level, Record, UserBlock
 
+from auxiliary.settings_helpers import has_perm
 from utils.cache import cache_get, cache_set
 
 leaderboard_bp = Blueprint('leaderboard', __name__)
@@ -135,9 +137,17 @@ def _list_order():
 @leaderboard_bp.route('/leaderboard/user/<int:user_id>/details')
 def leaderboard_user_details(user_id):
     from utils.security import rate_limited
-    from flask import abort
     if rate_limited('lb_details', limit=60, window_seconds=60):
         abort(429)
+    user = db.session.get(User, user_id)
+    if not user:
+        abort(404)
+    is_self = getattr(current_user, 'is_authenticated', False) and int(getattr(current_user, 'id', 0)) == int(user.id)
+    is_staff = getattr(current_user, 'is_authenticated', False) and has_perm(current_user, 'access_admin')
+    if getattr(user, 'private_profile', False) and not is_self and not is_staff:
+        # The private-profile page promises to hide records, stats and activity;
+        # this endpoint must not become a back door to the same data.
+        abort(404)
     list_type = (request.args.get('list') or 'main').strip().lower()
     if list_type not in ('main', 'challenge', 'platformer', 'all'):
         list_type = 'main'

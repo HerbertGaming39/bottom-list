@@ -34,6 +34,16 @@ def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _discard_upload(folder, filename):
+    """Remove a just-saved upload after a later validation or DB failure."""
+    if not filename or os.path.basename(filename) != filename:
+        return
+    try:
+        os.remove(os.path.join(folder, filename))
+    except OSError:
+        pass
+
+
 # ── Profile view ──────────────────────────────────────────────────────────────
 
 @profile_bp.route('/profile')
@@ -198,24 +208,35 @@ def edit_profile():
             flash(yt_error, 'danger')
             return redirect(url_for('profile.edit_profile'))
         current_user.youtube_link = (request.form.get('youtube_link') or '').strip()
+        uploaded = []
         for field, config_key, attr in [
             ('avatar_file', 'PROFILE_MEDIA_UPLOAD_FOLDER', 'avatar_filename'),
             ('banner_file', 'PROFILE_MEDIA_UPLOAD_FOLDER', 'banner_filename'),
         ]:
             f = request.files.get(field)
             if f and getattr(f, 'filename', None):
-                unique, err = save_uploaded_file(f, current_app.config[config_key], _ALLOWED_IMAGE_EXTS, 'image/')
+                folder = current_app.config[config_key]
+                unique, err = save_uploaded_file(f, folder, _ALLOWED_IMAGE_EXTS, 'image/')
                 if not unique:
+                    for _folder, _attr, _old, _name in uploaded:
+                        _discard_upload(_folder, _name)
                     flash('Upload rate limit exceeded. Please wait a minute.' if err == 'rate_limited' else f'{attr.split("_")[0].title()} must be a valid image file.', 'danger')
                     return redirect(url_for('profile.edit_profile'))
                 old = str(getattr(current_user, attr, '') or '')
-                if old and os.path.basename(old) == old:
-                    try:
-                        os.remove(os.path.join(current_app.config[config_key], old))
-                    except Exception:
-                        pass
-                setattr(current_user, attr, unique)
-        db.session.commit()
+                uploaded.append((folder, attr, old, unique))
+        for _folder, attr, _old, unique in uploaded:
+            setattr(current_user, attr, unique)
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            for folder, _attr, _old, unique in uploaded:
+                _discard_upload(folder, unique)
+            raise
+        # Only remove the previous files after the new names are committed.
+        for folder, _attr, old, unique in uploaded:
+            if old and old != unique and os.path.basename(old) == old:
+                _discard_upload(folder, old)
         add_site_log('profile_edit', f'{current_user.username} edited profile.', actor_user_id=current_user.id)
         flash('Profile updated successfully!', 'success')
         return redirect(url_for('profile.user_profile', user_id=current_user.id))
@@ -339,14 +360,16 @@ def settings():
             return redirect(url_for('profile.settings'))
 
         if action == '2fa_disable':
-            from utils.security import totp_verify, trim_pw, rate_limited as _rl
+            from utils.security import totp_verify_counter, trim_pw, rate_limited as _rl
             from config import bcrypt
             if _rl('2fa_disable', limit=5, window_seconds=300):
                 flash('Too many attempts. Please wait a few minutes.', 'danger')
                 return redirect(url_for('profile.settings'))
             code = (request.form.get('totp_code') or '').strip()
             pw = trim_pw(request.form.get('current_password', ''))
-            ok_code = bool(current_user.totp_secret) and totp_verify(current_user.totp_secret, code)
+            matched_counter = totp_verify_counter(current_user.totp_secret, code) if current_user.totp_secret else None
+            ok_code = (matched_counter is not None
+                       and matched_counter > int(current_user.totp_last_counter or 0))
             ok_pw = (not current_user.password) or (
                 bool(pw) and bcrypt.check_password_hash(current_user.password, pw))
             # A passwordless (Discord-only) account can still turn 2FA off with
@@ -356,7 +379,9 @@ def settings():
                 flash('Password or 2FA code incorrect.', 'danger')
                 return redirect(url_for('profile.settings'))
             current_user.totp_secret = None
+            current_user.password_changed_at = utcnow()
             db.session.commit()
+            session['login_ts'] = time.time()
             add_site_log('security_2fa', f'{current_user.username} disabled two-factor auth.', actor_user_id=current_user.id)
             flash('Two-factor authentication disabled.', 'success')
             return redirect(url_for('profile.settings'))
@@ -466,13 +491,20 @@ def submit_record():
             flash('Deco, Gameplay, and Enjoyment ratings are required.', 'danger')
             return redirect(url_for('profile.submit_record'))
 
+        existing = Record.query.filter_by(user_id=current_user.id, level_id=level_id).first()
+        if existing:
+            flash('You have already submitted a record for this level.', 'warning')
+            return redirect(url_for('profile.submit_record'))
+
+        proof_folder = current_app.config['RECORD_PROOF_UPLOAD_FOLDER']
+        vc_folder = current_app.config['VC_PROOF_UPLOAD_FOLDER']
         vc_proof_filename = proof_image_filename = None
         if require_image:
             f = request.files.get('proof_image')
             if not f or not f.filename:
                 flash(f'Screenshot proof image is required for levels below Top {top_n}.', 'danger')
                 return redirect(url_for('profile.submit_record'))
-            unique, err = save_uploaded_file(f, current_app.config['RECORD_PROOF_UPLOAD_FOLDER'], _ALLOWED_IMAGE_EXTS, 'image/')
+            unique, err = save_uploaded_file(f, proof_folder, _ALLOWED_IMAGE_EXTS, 'image/')
             if not unique:
                 flash('Upload rate limit exceeded.' if err == 'rate_limited' else 'Screenshot proof must be a valid image file.', 'danger')
                 return redirect(url_for('profile.submit_record'))
@@ -480,18 +512,15 @@ def submit_record():
         if beaten_on_vc:
             f = request.files.get('vc_proof')
             if not f or not f.filename:
+                _discard_upload(proof_folder, proof_image_filename)
                 flash('VC proof image is required when beaten on VC.', 'danger')
                 return redirect(url_for('profile.submit_record'))
-            unique, err = save_uploaded_file(f, current_app.config['VC_PROOF_UPLOAD_FOLDER'], _ALLOWED_IMAGE_EXTS, 'image/')
+            unique, err = save_uploaded_file(f, vc_folder, _ALLOWED_IMAGE_EXTS, 'image/')
             if not unique:
+                _discard_upload(proof_folder, proof_image_filename)
                 flash('Upload rate limit exceeded.' if err == 'rate_limited' else 'VC proof must be a valid image file.', 'danger')
                 return redirect(url_for('profile.submit_record'))
             vc_proof_filename = unique
-
-        existing = Record.query.filter_by(user_id=current_user.id, level_id=level_id).first()
-        if existing:
-            flash('You have already submitted a record for this level.', 'warning')
-            return redirect(url_for('profile.submit_record'))
 
         # A submission is a claim, not a verified result. It stays pending until
         # a moderator approves it; only approval moves points and bcoins, so a
@@ -508,8 +537,15 @@ def submit_record():
         except IntegrityError:
             # Unique (user, level) index: a parallel duplicate request lost the race.
             db.session.rollback()
+            _discard_upload(proof_folder, proof_image_filename)
+            _discard_upload(vc_folder, vc_proof_filename)
             flash('You have already submitted a record for this level.', 'warning')
             return redirect(url_for('profile.submit_record'))
+        except Exception:
+            db.session.rollback()
+            _discard_upload(proof_folder, proof_image_filename)
+            _discard_upload(vc_folder, vc_proof_filename)
+            raise
         proof = video_url or ''
         if not proof and proof_image_filename:
             try:
@@ -586,20 +622,12 @@ def submit_level():
             lt = 'challenge'
         if lt not in ('main', 'challenge', 'platformer'):
             lt = 'main'
-        thumb_unique = None
-        thumb_file = request.files.get('thumbnail')
-        if thumb_file and thumb_file.filename:
-            folder = os.path.join(current_app.root_path, 'static', 'level_thumbs')
-            thumb_unique, err = save_uploaded_file(thumb_file, folder, _ALLOWED_IMAGE_EXTS, 'image/')
-            if not thumb_unique:
-                flash('Upload rate limited.' if err == 'rate_limited' else 'Thumbnail must be a valid image.', 'danger')
-                return redirect(url_for('profile.submit_level'))
+        if not name:
+            flash('Level name is required.', 'danger')
+            return redirect(url_for('profile.submit_level'))
 
-        song_id_raw = (request.form.get('song_id') or '').strip()
-        official_song_id_raw = (request.form.get('official_song_id') or '').strip()
-
-        # Cap pending submissions per account so one user cannot flood the
-        # review queue (and its thumbnails) in a loop.
+        # Cap pending submissions before saving the thumbnail so a capped
+        # account cannot leave orphaned image files behind.
         from datetime import timedelta as _td
         _recent = LevelSubmission.query.filter(
             LevelSubmission.user_id == current_user.id,
@@ -608,11 +636,33 @@ def submit_level():
         if _recent >= 5:
             flash('You have reached the limit of 5 level submissions per day.', 'danger')
             return redirect(url_for('profile.submit_level'))
+
+        thumb_unique = None
+        thumb_folder = os.path.join(current_app.root_path, 'static', 'level_thumbs')
+        thumb_file = request.files.get('thumbnail')
+        if thumb_file and thumb_file.filename:
+            thumb_unique, err = save_uploaded_file(thumb_file, thumb_folder, _ALLOWED_IMAGE_EXTS, 'image/')
+            if not thumb_unique:
+                flash('Upload rate limited.' if err == 'rate_limited' else 'Thumbnail must be a valid image.', 'danger')
+                return redirect(url_for('profile.submit_level'))
+
+        song_id_raw = (request.form.get('song_id') or '').strip()
+        official_song_id_raw = (request.form.get('official_song_id') or '').strip()
+
         submission = LevelSubmission(user_id=current_user.id, name=name, creator=creator,
                                      video_url=video_url, gd_level_id=gd_level_id or None,
-                                     proposed_position=proposed_position, thumbnail_filename=thumb_unique or None)
+                                     list_type=lt, is_verified=is_verified,
+                                     verified_video_url=verified_video_url or None,
+                                     collaborators=collaborators[:500] or None,
+                                     proposed_position=proposed_position,
+                                     thumbnail_filename=thumb_unique or None)
         db.session.add(submission)
-        db.session.commit()
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            _discard_upload(thumb_folder, thumb_unique)
+            raise
         add_site_log('level_submit', f'{current_user.username} submitted level "{submission.name}" ({lt}).', actor_user_id=current_user.id)
         flash('Level submitted successfully!', 'success')
         return redirect(url_for('profile.user_profile', user_id=current_user.id))

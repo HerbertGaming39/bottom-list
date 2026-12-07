@@ -426,9 +426,16 @@ def discord_callback():
             # access logs, browser history and Referer headers.
             if getattr(u, 'totp_secret', None):
                 totp_code = (request.form.get('totp_code') or '').strip()
-                if not _totp_ok(u, totp_code):
+                # A redirect with no code is not a failed attempt. Counting it
+                # let abandoned/repeated Discord logins exhaust the persistent
+                # TOTP budget and lock the real owner out.
+                if not totp_code:
                     _set_pending_2fa(u)  # retry via password form hint
                     flash('Enter your authenticator code to finish logging in.', 'warning')
+                    return redirect(url_for('auth.verify_2fa'))
+                if not _totp_ok(u, totp_code):
+                    _set_pending_2fa(u)
+                    flash('Invalid authenticator code.', 'danger')
                     return redirect(url_for('auth.verify_2fa'))
             session.clear()
             login_user(u)

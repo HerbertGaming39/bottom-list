@@ -40,7 +40,7 @@ from utils.security import (save_uploaded_file, _ALLOWED_IMAGE_EXTS, _ALLOWED_AU
                              get_captcha_provider, get_captcha_site_key,
                              get_recaptcha_site_key, get_recaptcha_secret_key,
                              get_hcaptcha_site_key, get_hcaptcha_secret_key,
-                             safe_int)
+                             safe_int, validate_url_scheme)
 
 admin_bp = Blueprint('admin', __name__)
 
@@ -58,6 +58,9 @@ _DB_PROTECTED_COLS = {
     'id', 'password', 'totp_secret', 'totp_last_counter', 'api_token',
     'discord_id', 'is_admin', 'is_mod', 'is_disabled', 'rank',
     'password_changed_at', 'scheduled_deletion_at', 'bcoins', 'points',
+    # URL columns are rendered into href attributes. A delegated DB-editor
+    # user must not be able to bypass the validated forms with javascript:.
+    'video_url', 'youtube_link', 'spreadsheet_url',
 }
 # Raw-HTML pages are an XSS sink: only admins may create or edit them, so the
 # DB editor cannot touch their body or the flag that makes it executable.
@@ -368,6 +371,10 @@ def add_level():
         name = request.form.get('name')
         creator = request.form.get('creator')
         video_url = request.form.get('video_url')
+        _url_error = validate_url_scheme(video_url)
+        if _url_error:
+            flash(f'Video link: {_url_error}', 'danger')
+            return redirect(url_for('admin.add_level'))
         description = request.form.get('description')
         gd_level_id = request.form.get('gd_level_id')
         song_id = None
@@ -455,6 +462,11 @@ def edit_level(level_id):
         old_list_type = level.list_type
         old_points_reward = float(getattr(level, 'points_reward', 0.0) or 0.0)
         old_position = getattr(level, 'position', None)
+
+        _url_error = validate_url_scheme(request.form.get('video_url'))
+        if _url_error:
+            flash(f'Video link: {_url_error}', 'danger')
+            return redirect(url_for('admin.edit_level', level_id=level.id))
 
         level.name = request.form.get('name')
         level.creator = request.form.get('creator')
@@ -853,6 +865,10 @@ def admin_edit_record(record_id):
         if new_status not in ('pending', 'approved', 'rejected'):
             flash('Invalid record status.', 'danger')
             return redirect(url_for('admin.admin_edit_record', record_id=record.id))
+        _url_error = validate_url_scheme(request.form.get('video_url'))
+        if _url_error:
+            flash(f'Video link: {_url_error}', 'danger')
+            return redirect(url_for('admin.admin_edit_record', record_id=record.id))
         # The edit form sits next to the approve buttons and must not become a
         # way around the separation-of-duties check.
         if new_status == 'approved' and old_status != 'approved' and _refuse_self_approval(record):
@@ -977,7 +993,11 @@ def approve_level_submission(sub_id):
         db.session.rollback()
         flash('Submission was already handled by another moderator.', 'info')
         return redirect(url_for('admin.admin_dashboard'))
-    new_level = Level(name=sub.name, creator=sub.creator, video_url=sub.video_url)
+    lt = (sub.list_type or 'main').strip().lower()
+    if lt not in ('main', 'challenge', 'platformer'):
+        lt = 'main'
+    new_level = Level(name=sub.name, creator=sub.creator, video_url=sub.video_url,
+                      list_type=lt, is_verified=bool(sub.is_verified))
     if getattr(sub, 'gd_level_id', None):
         new_level.gd_level_id = sub.gd_level_id
     if getattr(sub, 'proposed_position', None):
@@ -1097,6 +1117,10 @@ def admin_user_edit(user_id):
         new_donor = (request.form.get('is_donor') == '1') if 'is_donor' in request.form else bool(getattr(user, 'is_donor', False))
         if user.id == current_user.id and new_disabled:
             flash('You cannot disable your own account.', 'danger')
+            return redirect(url_for('admin.admin_user_edit', user_id=user.id))
+        _yt_error = validate_url_scheme(new_youtube)
+        if _yt_error:
+            flash(f'YouTube link: {_yt_error}', 'danger')
             return redirect(url_for('admin.admin_user_edit', user_id=user.id))
 
         if new_username:
@@ -2018,9 +2042,13 @@ def admin_custom_lists():
             if not name or not url:
                 flash('Name and URL are required.', 'danger')
             else:
-                db.session.add(CustomList(name=name, spreadsheet_url=url))
-                db.session.commit()
-                flash('Custom list added.', 'success')
+                _url_error = validate_url_scheme(url, allowed_hosts=())
+                if _url_error:
+                    flash(f'URL: {_url_error}', 'danger')
+                else:
+                    db.session.add(CustomList(name=name, spreadsheet_url=url))
+                    db.session.commit()
+                    flash('Custom list added.', 'success')
         elif action == 'delete':
             cid = request.form.get('id')
             cl = CustomList.query.get(cid)
