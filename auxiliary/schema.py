@@ -247,8 +247,15 @@ def ensure_schema():
         try:
             db.session.execute(text(stmt))
             db.session.commit()
-        except Exception:
+        except Exception as exc:
             _rollback()
+            # A unique index that silently fails is worse than no index: the
+            # application assumes duplicates are impossible. Surface it.
+            try:
+                from flask import current_app
+                current_app.logger.error('could not create uniqueness guard %r: %s', stmt, exc)
+            except Exception:
+                pass
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────

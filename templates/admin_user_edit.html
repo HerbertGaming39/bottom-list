@@ -90,6 +90,12 @@
                 <a href="{{ url_for('admin.admin_users') }}" class="text-gray-400 hover:text-gray-300 text-sm">Cancel</a>
             </div>
         </form>
+        {% if user.totp_secret %}
+        <form method="POST" action="{{ url_for('admin.reset_2fa', user_id=user.id) }}" class="mt-4">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" data-confirm="Reset two-factor authentication for this account? Their current sessions will be logged out." class="bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold px-3 py-2 rounded-lg">Reset 2FA</button>
+        </form>
+        {% endif %}
     </div>
 
     <div class="mt-6 flex items-center gap-3">

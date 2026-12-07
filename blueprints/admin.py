@@ -632,6 +632,13 @@ def auto_number_levels():
 
 # ── Record moderation ─────────────────────────────────────────────────────────
 
+def _record_bcoin_reward(level):
+    try:
+        return max(1, int(float(level.points_reward or 0) / 2))
+    except Exception:
+        return 1
+
+
 def _award_record_bcoins(record, level):
     """Pay a record's bcoin reward exactly once.
 
@@ -644,10 +651,24 @@ def _award_record_bcoins(record, level):
     user = db.session.get(User, record.user_id)
     if not user:
         return 0
-    amt = max(1, int(float(level.points_reward or 0) / 2))
+    amt = _record_bcoin_reward(level)
     user.bcoins = (user.bcoins or 0) + amt
     user.total_bcoins_earned = (user.total_bcoins_earned or 0) + amt
     record.bcoins_paid_at = datetime.utcnow()
+    db.session.commit()
+    return amt
+
+
+def _revoke_record_bcoins(record, level):
+    """Take back a payout when an approved record is rejected."""
+    if record.bcoins_paid_at is None:
+        return 0
+    user = db.session.get(User, record.user_id)
+    amt = _record_bcoin_reward(level) if level else 0
+    if user and amt:
+        user.bcoins = max(0, (user.bcoins or 0) - amt)
+        user.total_bcoins_earned = max(0, (user.total_bcoins_earned or 0) - amt)
+    record.bcoins_paid_at = None
     db.session.commit()
     return amt
 
@@ -712,6 +733,7 @@ def reject_record(record_id):
     except Exception:
         pass
     level = db.session.get(Level, record.level_id)
+    _revoke_record_bcoins(record, level)
     add_site_log('admin_action', f'{current_user.username} rejected record for {record.user.username} on "{level.name if level else "level"}".', actor_user_id=current_user.id)
     flash('Record rejected', 'success')
     return redirect(url_for('admin.admin_dashboard'))
@@ -799,6 +821,8 @@ def admin_edit_record(record_id):
                 pass
             if record.status == 'approved':
                 _award_record_bcoins(record, db.session.get(Level, record.level_id))
+            elif old_status == 'approved':
+                _revoke_record_bcoins(record, db.session.get(Level, record.level_id))
         add_site_log('admin_action', f'{current_user.username} edited record {record.id} for {record.user.username}.', actor_user_id=current_user.id)
         flash('Record updated.', 'success')
         return redirect(url_for('admin.admin_dashboard'))
@@ -1182,6 +1206,30 @@ def admin_set_user_rank(user_id):
     add_site_log('admin_action', f'{current_user.username} set rank={rank} for {user.username}.', actor_user_id=current_user.id)
     flash(f'User {user.username} rank updated to {rank_label(rank)}.', 'success')
     return redirect(url_for('admin.admin_dashboard'))
+
+
+@admin_bp.route('/admin/users/<int:user_id>/reset_2fa', methods=['POST'])
+@login_required
+def reset_2fa(user_id):
+    """Recovery path for a lost authenticator: admin-only, logged, and it
+    invalidates the target's existing sessions."""
+    _require_perm('manage_users')
+    user = User.query.get_or_404(user_id)
+    if get_user_rank(current_user) != 'admin':
+        flash('Only admins can reset two-factor authentication.', 'danger')
+        return redirect(url_for('admin.admin_dashboard'))
+    if not getattr(user, 'totp_secret', None):
+        flash('That account does not have 2FA enabled.', 'info')
+        return redirect(url_for('admin.admin_user_edit', user_id=user.id))
+    user.totp_secret = None
+    user.totp_last_counter = 0
+    user.password_changed_at = datetime.utcnow()
+    db.session.commit()
+    add_site_log('security_2fa',
+                 f'{current_user.username} reset 2FA for {user.username}.',
+                 actor_user_id=current_user.id)
+    flash(f'2FA reset for {user.username}. They must enroll again on next login.', 'success')
+    return redirect(url_for('admin.admin_user_edit', user_id=user.id))
 
 
 @admin_bp.route('/admin/reset_password/<int:user_id>', methods=['POST'])
@@ -1577,7 +1625,22 @@ def admin_maintenance():
                 return redirect(url_for('admin.admin_dashboard'))
             ts = datetime.utcnow().strftime('%Y-%m-%d_%H-%M-%S')
             dst = os.path.join(dst_dir, f'manual-{ts}-{uuid.uuid4().hex[:8]}.db')
-            shutil.copy2(src, dst)
+            # Copy through SQLite's backup API: shutil.copy2 on a live database
+            # can capture a torn page while a request is writing.
+            import sqlite3 as _sq3
+            src_conn = _sq3.connect(src)
+            dst_conn = _sq3.connect(dst)
+            try:
+                with dst_conn:
+                    src_conn.backup(dst_conn)
+            finally:
+                src_conn.close()
+                dst_conn.close()
+            try:
+                from utils.security import backup_db_encryption_key
+                backup_db_encryption_key(dst_dir, os.path.splitext(os.path.basename(dst))[0])
+            except Exception:
+                current_app.logger.warning('could not save the database encryption key with the backup')
             add_site_log('admin_action', f'{current_user.username} created a manual backup.', actor_user_id=current_user.id, send_to_discord=False)
             flash('Backup created.', 'success')
         except Exception:

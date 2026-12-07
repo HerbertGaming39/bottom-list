@@ -29,15 +29,15 @@
                 <form action="{{ url_for('profile.update_block', user_id=u.id) }}" method="POST" class="flex flex-wrap gap-4 text-sm">
                     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                     <label class="flex items-center gap-2 cursor-pointer group">
-                        <input type="checkbox" name="hide_levels" value="1" {{ 'checked' if opts.get('hide_levels', True) else '' }} onchange="this.form.submit()" class="accent-red-500 w-3.5 h-3.5 rounded">
+                        <input type="checkbox" name="hide_levels" value="1" {{ 'checked' if opts.get('hide_levels', True) else '' }} data-auto-submit class="accent-red-500 w-3.5 h-3.5 rounded">
                         <span class="text-gray-300 group-hover:text-white transition-colors">Hide levels</span>
                     </label>
                     <label class="flex items-center gap-2 cursor-pointer group">
-                        <input type="checkbox" name="hide_leaderboard" value="1" {{ 'checked' if opts.get('hide_leaderboard', True) else '' }} onchange="this.form.submit()" class="accent-red-500 w-3.5 h-3.5 rounded">
+                        <input type="checkbox" name="hide_leaderboard" value="1" {{ 'checked' if opts.get('hide_leaderboard', True) else '' }} data-auto-submit class="accent-red-500 w-3.5 h-3.5 rounded">
                         <span class="text-gray-300 group-hover:text-white transition-colors">Blur leaderboard</span>
                     </label>
                     <label class="flex items-center gap-2 cursor-pointer group">
-                        <input type="checkbox" name="hide_profile" value="1" {{ 'checked' if opts.get('hide_profile', False) else '' }} onchange="this.form.submit()" class="accent-red-500 w-3.5 h-3.5 rounded">
+                        <input type="checkbox" name="hide_profile" value="1" {{ 'checked' if opts.get('hide_profile', False) else '' }} data-auto-submit class="accent-red-500 w-3.5 h-3.5 rounded">
                         <span class="text-gray-300 group-hover:text-white transition-colors">Blur profile</span>
                     </label>
                 </form>

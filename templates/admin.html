@@ -186,8 +186,8 @@
                             <input type="checkbox" name="record_ids" value="{{ record.id }}" class="h-4 w-4 accent-green-600 pending-record-checkbox">
                             <span class="text-xs text-gray-200">Select</span>
                         </label>
-                        <button type="submit" formaction="{{ url_for('admin.approve_record', record_id=record.id) }}" formmethod="post" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Approve</button>
-                        <button type="submit" formaction="{{ url_for('admin.reject_record', record_id=record.id) }}" formmethod="post" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" onclick="this.style.pointerEvents='none'">Reject</button>
+                        <button type="submit" formaction="{{ url_for('admin.approve_record', record_id=record.id) }}" formmethod="post" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm transition-colors" data-disable-on-click>Approve</button>
+                        <button type="submit" formaction="{{ url_for('admin.reject_record', record_id=record.id) }}" formmethod="post" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-sm transition-colors" data-disable-on-click>Reject</button>
                         <a href="{{ url_for('admin.admin_edit_record', record_id=record.id) }}" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm transition-colors">Edit</a>
                         <button type="submit" formaction="{{ url_for('admin.clear_record_video', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-yellow-600 hover:bg-yellow-700 text-white px-3 py-1 rounded text-sm transition-colors">Clear Video</button>
                         <button type="submit" formaction="{{ url_for('admin.delete_record', record_id=record.id) }}" formmethod="post" class="admin-extra-detail bg-gray-600 hover:bg-gray-700 text-white px-3 py-1 rounded text-sm transition-colors" data-confirm="Delete this record permanently?">Delete</button>
@@ -788,7 +788,7 @@
                     <a href="{{ url_for('admin.admin_custom_lists') }}" class="inline-block bg-blue-700 hover:bg-blue-600 text-white text-xs px-3 py-2 rounded">Manage Custom Lists</a>
                     <a href="{{ url_for('admin.admin_map_packs') }}" class="inline-block bg-green-700 hover:bg-green-600 text-white text-xs px-3 py-2 rounded">Manage Map Packs</a>
                     <a href="#sec-maintenance" class="inline-block bg-slate-700 hover:bg-slate-600 text-white text-xs px-3 py-2 rounded">System Maintenance</a>
-                    <button type="button" onclick="alert('Competitive Mode coming soon!')" class="inline-block bg-yellow-700 hover:bg-yellow-600 text-white text-xs px-3 py-2 rounded">🏆 Enable Competitive Mode</button>
+                    <button type="button" data-alert="Competitive Mode coming soon!" class="inline-block bg-yellow-700 hover:bg-yellow-600 text-white text-xs px-3 py-2 rounded">🏆 Enable Competitive Mode</button>
                 </div>
                 <div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-2">
                     <div class="bg-slate-900/40 p-3 rounded border border-slate-800">

@@ -5,6 +5,7 @@ record/level submission, unbeaten levels, export.
 import os
 import re
 import secrets
+import time
 from datetime import datetime
 
 from flask import (Blueprint, render_template, redirect, url_for, flash,
@@ -286,7 +287,7 @@ def settings():
             # Invalidate all other sessions (this request's session is refreshed below)
             current_user.password_changed_at = datetime.now(timezone.utc).replace(tzinfo=None)
             db.session.commit()
-            session['login_ts'] = utcnow().timestamp()
+            session['login_ts'] = time.time()
             add_site_log('password_change', f'{current_user.username} changed password.', actor_user_id=current_user.id)
             flash('Password changed. Other sessions were logged out.', 'success')
             return redirect(url_for('profile.settings'))
@@ -298,7 +299,7 @@ def settings():
             return redirect(url_for('profile.settings'))
 
         if action == '2fa_enable':
-            from utils.security import totp_verify, encrypt_totp_secret, trim_pw, rate_limited as _rl
+            from utils.security import totp_verify_counter, encrypt_totp_secret, trim_pw, rate_limited as _rl
             from config import bcrypt
             if _rl('2fa_enable', limit=5, window_seconds=300):
                 flash('Too many attempts. Please wait a few minutes.', 'danger')
@@ -316,16 +317,20 @@ def settings():
             if not secret:
                 flash('Start the 2FA setup first.', 'warning')
                 return redirect(url_for('profile.settings'))
-            if not totp_verify(secret, code):
+            matched_counter = totp_verify_counter(secret, code)
+            if matched_counter is None:
                 flash('That code was not valid. Try again.', 'danger')
                 return redirect(url_for('profile.settings'))
             # Never store the Base32 seed in the clear: a copied database row
             # would otherwise let someone generate valid codes forever.
             current_user.totp_secret = encrypt_totp_secret(secret)
+            # The code used to enroll is now spent; it must not also work as a
+            # first login code inside the same 30 second window.
+            current_user.totp_last_counter = matched_counter
             current_user.password_changed_at = utcnow()  # log out other sessions too
             db.session.commit()
             session.pop('pending_totp_secret', None)
-            session['login_ts'] = utcnow().timestamp()
+            session['login_ts'] = time.time()
             add_site_log('security_2fa', f'{current_user.username} enabled two-factor auth.', actor_user_id=current_user.id)
             flash('Two-factor authentication is now enabled!', 'success')
             return redirect(url_for('profile.settings'))
@@ -482,20 +487,14 @@ def submit_record():
             flash('You have already submitted a record for this level.', 'warning')
             return redirect(url_for('profile.submit_record'))
 
-        # Pay in the same transaction that creates the record, and record that
-        # it was paid. A second commit could crash between the two and leave the
-        # record unpaid (or a retried request paying twice).
-        try:
-            bcoin_amt = max(1, int(float(lv.points_reward or 0) / 2))
-        except Exception:
-            bcoin_amt = 1
+        # A submission is a claim, not a verified result. It stays pending until
+        # a moderator approves it; only approval moves points and bcoins, so a
+        # self-submitted screenshot cannot rewrite the leaderboard or balance.
         record = Record(user_id=current_user.id, level_id=level_id, video_url=video_url, device=device,
                         comment=comment, beaten_on_vc=beaten_on_vc, vc_proof_filename=vc_proof_filename,
                         proof_image_filename=proof_image_filename, rating_deco=rating_deco,
                         rating_gameplay=rating_gameplay, rating_difficulty=rating_difficulty,
-                        status='approved', bcoins_paid_at=utcnow())
-        current_user.bcoins = (current_user.bcoins or 0) + bcoin_amt
-        current_user.total_bcoins_earned = (current_user.total_bcoins_earned or 0) + bcoin_amt
+                        status='pending')
         db.session.add(record)
         from sqlalchemy.exc import IntegrityError
         try:
@@ -505,11 +504,6 @@ def submit_record():
             db.session.rollback()
             flash('You have already submitted a record for this level.', 'warning')
             return redirect(url_for('profile.submit_record'))
-        # Auto-accepted: run the same side effects a manual approval would
-        try:
-            recalc_user_points_for_users([current_user.id])
-        except Exception:
-            pass
         proof = video_url or ''
         if not proof and proof_image_filename:
             try:
@@ -517,9 +511,9 @@ def submit_record():
                 proof = f"{_base}{url_for('static', filename=f'record_proofs/{proof_image_filename}')}"
             except Exception:
                 pass
-        send_discord_message(f'Proof auto-accepted for "{lv.name}" by {current_user.username}. Proof: {proof}', event_type='record_approved')
-        add_site_log('points_change', f'{current_user.username} submitted a record for "{lv.name}" ({lt}), auto-accepted.', actor_user_id=current_user.id)
-        flash('Record submitted and automatically accepted!', 'success')
+        send_discord_message(f'Record submitted for review: "{lv.name}" by {current_user.username}. Proof: {proof}', event_type='record_submitted')
+        add_site_log('record_submitted', f'{current_user.username} submitted a record for "{lv.name}" ({lt}) for review.', actor_user_id=current_user.id)
+        flash('Record submitted. A moderator will review it before it is added to the leaderboard.', 'success')
         return redirect(url_for('profile.user_profile', user_id=current_user.id))
 
     import random

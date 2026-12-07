@@ -73,19 +73,26 @@ def _totp_ok(user, code: str) -> bool:
     counter = totp_verify_counter(raw_secret, code)
     if counter is None:
         return False
+    # Claim the counter with a single conditional UPDATE. A read-check-write
+    # lets two concurrent requests submit the same code and both succeed.
+    from sqlalchemy import update as _sa_update, func as _sa_func
+    values = {'totp_last_counter': counter}
+    if raw_secret and not totp_secret_is_encrypted(raw_secret):
+        # Plaintext row from before encryption: re-save it encrypted now that
+        # we know the secret is valid.
+        values['totp_secret'] = encrypt_totp_secret(decrypt_totp_secret(raw_secret))
     try:
-        last = int(getattr(user, 'totp_last_counter', 0) or 0)
-    except Exception:
-        last = 0
-    if counter <= last:
-        return False
-    try:
-        if raw_secret and not totp_secret_is_encrypted(raw_secret):
-            # Plaintext row from before encryption: re-save it encrypted now that
-            # we know the secret is valid, then mark this code as used.
-            user.totp_secret = encrypt_totp_secret(decrypt_totp_secret(raw_secret))
-        user.totp_last_counter = counter
+        claimed = db.session.execute(
+            _sa_update(User)
+            .where(User.id == user.id, _sa_func.coalesce(User.totp_last_counter, 0) < counter)
+            .values(**values)
+        )
+        if claimed.rowcount != 1:
+            db.session.rollback()
+            return False
         db.session.commit()
+        # The UPDATE bypassed the identity map; reload before the caller uses it.
+        db.session.expire(user)
     except Exception:
         try:
             db.session.rollback()

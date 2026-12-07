@@ -26,7 +26,7 @@
             <textarea name="description" rows="3" placeholder="Description" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm w-full"></textarea>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <label class="text-sm text-gray-300 flex items-center gap-2">
-                    <input type="checkbox" name="is_limited" class="h-4 w-4 accent-purple-600" onchange="document.getElementById('expiry-group').classList.toggle('hidden', !this.checked)">
+                    <input type="checkbox" name="is_limited" class="h-4 w-4 accent-purple-600" data-check-toggle="expiry-group">
                     Limited / Event item
                 </label>
                 <div id="expiry-group" class="hidden">

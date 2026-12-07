@@ -32,12 +32,12 @@
                         <div class="text-white font-semibold">{{ page.title }}</div>
                         <div class="flex flex-wrap items-center gap-3">
                             <div class="text-xs text-gray-400 flex flex-wrap items-center gap-3">
-                                <a href="{{ url_for('main.view_page', slug=page.slug) }}" class="text-blue-400 hover:text-blue-300" onclick="event.stopPropagation()">/page/{{ page.slug }}</a>
+                                <a href="{{ url_for('main.view_page', slug=page.slug) }}" class="text-blue-400 hover:text-blue-300" data-stop>/page/{{ page.slug }}</a>
                                 <span>{{ page.updated_at.strftime('%Y-%m-%d %H:%M') if page.updated_at else '' }}</span>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
-                                <a href="{{ url_for('admin.admin_pages_edit', page_id=page.id) }}" class="bg-green-700 hover:bg-green-600 text-white text-xs px-3 py-2 rounded" onclick="event.stopPropagation()">Edit</a>
-                                <a href="{{ url_for('admin.admin_pages_delete', page_id=page.id) }}" class="bg-red-700 hover:bg-red-600 text-white text-xs px-3 py-2 rounded" onclick="event.stopPropagation()">Delete</a>
+                                <a href="{{ url_for('admin.admin_pages_edit', page_id=page.id) }}" class="bg-green-700 hover:bg-green-600 text-white text-xs px-3 py-2 rounded" data-stop>Edit</a>
+                                <a href="{{ url_for('admin.admin_pages_delete', page_id=page.id) }}" class="bg-red-700 hover:bg-red-600 text-white text-xs px-3 py-2 rounded" data-stop>Delete</a>
                             </div>
                         </div>
                     </summary>

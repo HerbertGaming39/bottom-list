@@ -388,6 +388,10 @@ def event_detail(event_id):
 @login_required
 def clans():
     if request.method == 'POST':
+        from utils.security import rate_limited
+        if rate_limited('clan_create', limit=3, window_seconds=3600):
+            flash('You can create at most 3 clans per hour.', 'danger')
+            return redirect(url_for('main.clans'))
         if current_user.clan_id:
             flash('Leave your current clan before creating a new one.', 'danger')
             return redirect(url_for('main.clans'))
@@ -497,6 +501,10 @@ def clan_detail(clan_id):
                     db.session.commit()
                     flash('Member removed.', 'success')
         elif action == 'disband':
+            from utils.security import rate_limited as _rl_disband
+            if _rl_disband('clan_disband', limit=5, window_seconds=3600):
+                flash('Too many clan disbands. Please wait before trying again.', 'danger')
+                return redirect(url_for('main.clan_detail', clan_id=clan.id))
             db.session.query(User).filter(User.clan_id == int(clan.id)).update({User.clan_id: None})
             db.session.query(ClanJoinRequest).filter(ClanJoinRequest.clan_id == int(clan.id)).delete()
             db.session.delete(clan)

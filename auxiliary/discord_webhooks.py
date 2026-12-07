@@ -18,6 +18,7 @@ from config import WEBHOOK_URL, LOG_WEBHOOK_URL  # re-exported for other modules
 # Event filter choice lists used by admin panel
 _ANNOUNCE_WEBHOOK_EVENT_CHOICES = [
     ('record_approved', 'Record approved'),
+    ('record_submitted', 'Record submitted'),
     ('level_submission_approved', 'Level submission approved'),
     ('level_moved', 'Level moved'),
     ('level_deleted', 'Level deleted'),
@@ -358,9 +359,6 @@ def add_site_log(event_type: str, message: str, actor_user_id=None, send_to_disc
         if url:
             threading.Thread(target=post_discord_webhook_payload, args=(url, payload),
                              daemon=True).start()
-            return
-        threading.Thread(target=send_discord_log_message,
-                         args=(f'[{ev}] {msg}'.strip()[:1900],), daemon=True).start()
     except Exception:
         pass
 

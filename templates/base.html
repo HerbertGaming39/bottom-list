@@ -994,6 +994,48 @@
     {% endif %}
     <script nonce="{{ csp_nonce() }}">
     (function () {
+        // Small UI actions live here instead of inline on* attributes, so the
+        // CSP can drop script-src-attr 'unsafe-inline' without breaking them.
+        function byId(id) { return id ? document.getElementById(id) : null }
+        document.addEventListener('click', function (ev) {
+            var el = ev.target && ev.target.closest ? ev.target.closest('[data-stop],[data-modal-open],[data-modal-close],[data-copy],[data-clear-input],[data-disable-on-click],[data-alert]') : null
+            if (!el) return
+            if (el.hasAttribute('data-stop')) ev.stopPropagation()
+            var open = byId(el.getAttribute('data-modal-open'))
+            if (open) { open.classList.remove('hidden'); open.classList.add('flex') }
+            var close = byId(el.getAttribute('data-modal-close'))
+            if (close) { close.classList.add('hidden'); close.classList.remove('flex') }
+            var copy = el.getAttribute('data-copy')
+            if (copy && navigator.clipboard) {
+                navigator.clipboard.writeText(copy).then(function () {
+                    var old = el.textContent
+                    el.textContent = 'Copied!'
+                    setTimeout(function () { el.textContent = old }, 1500)
+                })
+            }
+            var clearName = el.getAttribute('data-clear-input')
+            if (clearName) {
+                var input = document.querySelector('[name="' + clearName + '"]')
+                if (input) input.value = ''
+            }
+            if (el.hasAttribute('data-disable-on-click')) el.style.pointerEvents = 'none'
+            var alertMsg = el.getAttribute('data-alert')
+            if (alertMsg) window.alert(alertMsg)
+        })
+        document.addEventListener('change', function (ev) {
+            var el = ev.target
+            if (!el) return
+            if (el.hasAttribute('data-auto-submit') && el.form) el.form.submit()
+            var toggleId = el.getAttribute('data-check-toggle')
+            if (toggleId) {
+                var target = byId(toggleId)
+                if (target) target.classList.toggle('hidden', !el.checked)
+            }
+        })
+    })()
+    </script>
+    <script nonce="{{ csp_nonce() }}">
+    (function () {
         // Destructive forms and buttons declare their prompt with data-confirm
         // instead of an inline handler. This keeps the CSP free of inline
         // script while still guarding every delete/approve action.

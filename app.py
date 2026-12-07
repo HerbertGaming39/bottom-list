@@ -80,7 +80,18 @@ def _notify_discord_error(title: str, body: str):
         body = _re.sub(r'(?:/[A-Za-z0-9_.-]+){2,}/?(?=[\s`"\'():]|$)', '[path]', body)
         body = _re.sub(r'/app/[^`"\s]+', '[path]', body)
         from auxiliary.discord_webhooks import send_discord_log_message
-        send_discord_log_message(f'[{title}] {body}'[:1900])
+        message = f'[{title}] {body}'[:1900]
+        # Never hold the error response on a webhook timeout.
+        import threading as _th
+
+        def _send_error_log():
+            try:
+                with app.app_context():
+                    send_discord_log_message(message)
+            except Exception:
+                pass
+
+        _th.Thread(target=_send_error_log, daemon=True, name='error-log').start()
     except Exception:
         pass
 
@@ -234,6 +245,13 @@ def _do_auto_backup():
         finally:
             src_conn.close()
             dst_conn.close()
+        # Keep the field key with the snapshot, otherwise a restore cannot
+        # decrypt TOTP seeds. The backups directory is secret material.
+        try:
+            from utils.security import backup_db_encryption_key
+            backup_db_encryption_key(dst_dir, os.path.splitext(os.path.basename(dst))[0])
+        except Exception:
+            app.logger.warning('could not save the database encryption key with the backup')
         # Retention: keep only the 10 most recent backups
         try:
             _bks = sorted(
@@ -241,10 +259,11 @@ def _do_auto_backup():
                 reverse=True,
             )
             for _old in _bks[10:]:
-                try:
-                    os.remove(os.path.join(dst_dir, _old))
-                except Exception:
-                    pass
+                for _path in (_old, os.path.splitext(_old)[0] + '.key'):
+                    try:
+                        os.remove(os.path.join(dst_dir, _path))
+                    except Exception:
+                        pass
         except Exception:
             pass
         set_setting('last_auto_backup_ts', str(now_ts))
@@ -255,17 +274,31 @@ def _do_auto_backup():
     except Exception:
         pass
 
+_backup_thread = None
+
+
 @app.before_request
 def _try_auto_backup():
-    global _last_backup_check_ts
+    global _last_backup_check_ts, _backup_thread
     now = time.time()
     if now - _last_backup_check_ts < 3600:
         return
+    if _backup_thread is not None and _backup_thread.is_alive():
+        return
     _last_backup_check_ts = now
-    try:
-        _do_auto_backup()
-    except Exception:
-        pass
+    # A multi-megabyte online backup must not stall a user's request. The SQLite
+    # backup API is safe while the site keeps writing.
+    import threading as _th
+
+    def _run_backup():
+        try:
+            with app.app_context():
+                _do_auto_backup()
+        except Exception:
+            pass
+
+    _backup_thread = _th.Thread(target=_run_backup, daemon=True, name='auto-backup')
+    _backup_thread.start()
 
 
 # ── Rate limiting ──────────────────────────────────────────────────────────────
@@ -416,8 +449,14 @@ def _enforce_account_state_and_guidelines():
         _pw_changed = getattr(current_user, 'password_changed_at', None)
         if _pw_changed and session.get('login_ts'):
             import time as _t2
-            from datetime import datetime as _dtc
-            changed_ts = _pw_changed.timestamp() if hasattr(_pw_changed, 'timestamp') else 0
+            from datetime import timezone as _tz
+            # The column is naive UTC. .timestamp() on a naive datetime uses the
+            # server's local timezone, so a non-UTC host invalidated the wrong
+            # sessions. Interpret it explicitly as UTC.
+            if getattr(_pw_changed, 'tzinfo', None) is None:
+                changed_ts = _pw_changed.replace(tzinfo=_tz.utc).timestamp()
+            else:
+                changed_ts = _pw_changed.timestamp()
             if float(session.get('login_ts')) < changed_ts:
                 logout_user()
                 flash('Your password or security settings changed. Please log in again.', 'warning')

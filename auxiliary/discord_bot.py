@@ -21,7 +21,7 @@ from config import create_app, db
 app = create_app()
 app.app_context().push()
 
-from auxiliary.settings_helpers import get_setting, get_user_rank
+from auxiliary.settings_helpers import get_setting, get_user_rank, has_perm
 from werkzeug.utils import secure_filename
 from utils.security import decrypt_token
 from models import User, Level, Record, LevelSubmission, SongSubmission, SparkyImage, GuessGameScore, ShopItem, MarketListing, Clan
@@ -1039,6 +1039,10 @@ async def setpos(ctx, level_id: str, position: int):
     lv = db.session.get(Level, lid)
     if not lv:
         await ctx.send('\u274c Level not found.')
+        return
+    actor = User.query.filter_by(discord_id=str(ctx.author.id)).first()
+    if not actor or not has_perm(actor, 'move_levels'):
+        await ctx.send('\u274c You do not have permission to move levels.')
         return
 
     if position < 1 or position > 100000:

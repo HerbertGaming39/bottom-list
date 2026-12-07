@@ -77,14 +77,29 @@ def validate_url_scheme(url: str, allowed_hosts: tuple = ('youtube.com', 'youtu.
 
 # ── Rate limiting ─────────────────────────────────────────────────────────────
 
+def _peer_is_trusted_proxy() -> bool:
+    """Only a local/tunnel peer may set the client-IP headers we trust."""
+    import ipaddress as _ipa
+    addr = (request.remote_addr or '').strip()
+    if not addr:
+        return False
+    try:
+        ip = _ipa.ip_address(addr)
+    except ValueError:
+        return False
+    return bool(ip.is_loopback or ip.is_private)
+
+
 def client_ip() -> str:
-    # Behind Cloudflare: trust only CF-Connecting-IP (set by CF edge).
-    # X-Forwarded-For is client-spoofable and must not be trusted first.
+    # Behind Cloudflare: trust only CF-Connecting-IP (set by CF edge), and only
+    # when the request actually came from the local tunnel. A direct request to
+    # the origin must not be able to choose its own rate-limit identity.
+    peer_trusted = _peer_is_trusted_proxy()
     cf_ip = request.headers.get('CF-Connecting-IP', '')
-    if cf_ip.strip():
+    if cf_ip.strip() and peer_trusted:
         return cf_ip.strip()
     xff = request.headers.get('X-Forwarded-For', '')
-    if xff and app_trusted_proxy():
+    if xff and peer_trusted and app_trusted_proxy():
         return (xff.split(',')[0] or '').strip() or 'unknown'
     return request.remote_addr or 'unknown'
 
@@ -98,18 +113,40 @@ def app_trusted_proxy() -> bool:
 
 
 _RATE_LIMIT_MAX_KEYS = 10_000  # memory cap: prevents unbounded dict growth
+_RATE_LIMIT_EVICTOR_STARTED = False
+
+
+def _start_rate_limit_evictor():
+    """Move the periodic expiry sweep out of the request path."""
+    global _RATE_LIMIT_EVICTOR_STARTED
+    if _RATE_LIMIT_EVICTOR_STARTED:
+        return
+    _RATE_LIMIT_EVICTOR_STARTED = True
+
+    def _loop():
+        while True:
+            time.sleep(300)
+            cutoff = time.time() - 3600
+            try:
+                with _RATE_LIMIT_LOCK:
+                    for k, v in list(_RATE_LIMIT.items()):
+                        if not v or v[-1] < cutoff:
+                            _RATE_LIMIT.pop(k, None)
+            except Exception:
+                pass
+
+    threading.Thread(target=_loop, daemon=True, name='rate-limit-evict').start()
+
 
 def rate_limited(bucket: str, limit: int, window_seconds: int) -> bool:
     now = time.time()
     key = f'{bucket}:{client_ip()}'
+    _start_rate_limit_evictor()
     with _RATE_LIMIT_LOCK:
         if len(_RATE_LIMIT) > _RATE_LIMIT_MAX_KEYS:
-            # Drop expired buckets, then evict the least recently used ones.
-            # Never clear() the table: that reset every counter at once, which
-            # an address-rotating client could trigger deliberately.
-            for k in [k for k, v in list(_RATE_LIMIT.items())
-                      if not v or (now - v[-1]) >= window_seconds]:
-                _RATE_LIMIT.pop(k, None)
+            # The background sweep handles expired entries. If a burst still
+            # fills the table, evict the least recently used keys only; never
+            # clear() every counter at once.
             while len(_RATE_LIMIT) > _RATE_LIMIT_MAX_KEYS:
                 oldest = min(_RATE_LIMIT, key=lambda k: (_RATE_LIMIT[k] or [0])[-1])
                 _RATE_LIMIT.pop(oldest, None)
@@ -180,7 +217,18 @@ def validate_csrf() -> bool:
             # An empty host means a sandboxed/null origin: not our page.
             if not host or host != (request.host or '').lower():
                 return False
-        return True
+            return True
+        # No Origin/Referer is not proof of a same-site request. Fall back to
+        # the same session token the form routes use, so a client that strips
+        # both headers cannot bypass the check.
+        token = session.get('_csrf_token') or ''
+        header_token = request.headers.get('X-CSRF-Token') or ''
+        if not token or not header_token:
+            return False
+        try:
+            return secrets.compare_digest(str(token), str(header_token))
+        except Exception:
+            return False
     token = session.get('_csrf_token') or ''
     # SECURITY: token is accepted from form body or header ONLY.
     # Never from request.args - URL-carried tokens leak via Referer,
@@ -378,9 +426,9 @@ def add_security_headers(resp):
                 "font-src 'self' https://fonts.gstatic.com; "
                 f"script-src {script_src}; "
                 f"script-src-elem {script_src}; "
-                # Confirmation/modal handlers written as attributes still need
-                # this; only script *elements* are nonce-locked.
-                "script-src-attr 'unsafe-inline'; "
+                # Inline event-handler attributes are never allowed: they are
+                # the mechanism a stored-HTML payload needs to execute.
+                "script-src-attr 'none'; "
                 "style-src 'self' 'unsafe-inline' "
                 "https://fonts.googleapis.com "
                 "https://hcaptcha.com https://*.hcaptcha.com; "
@@ -599,14 +647,71 @@ def _get_db_encryption_key() -> str:
                     _DB_ENCRYPTION_KEY = s
                     return _DB_ENCRYPTION_KEY
         generated = secrets.token_urlsafe(64)
-        _os.makedirs(current_app.instance_path, exist_ok=True)
-        with open(key_path, 'w', encoding='utf-8') as f:
-            f.write(generated)
-        _DB_ENCRYPTION_KEY = generated
+        _os.makedirs(current_app.instance_path, mode=0o700, exist_ok=True)
+        # Two workers starting together must not generate different keys and
+        # each encrypt with the one that happens to be in memory. Write a
+        # complete private temp file, then publish it with link(): exactly one
+        # process wins, and everyone else reads the winner's key.
+        tmp_path = f'{key_path}.{_os.getpid()}.{secrets.token_hex(8)}.tmp'
+        fd = _os.open(tmp_path, _os.O_WRONLY | _os.O_CREAT | _os.O_EXCL, 0o600)
+        chosen = ''
+        try:
+            with _os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(generated)
+                f.flush()
+                _os.fsync(f.fileno())
+            try:
+                _os.link(tmp_path, key_path)
+                chosen = generated
+            except FileExistsError:
+                with open(key_path, 'r', encoding='utf-8') as f:
+                    chosen = (f.read() or '').strip()
+        finally:
+            try:
+                _os.unlink(tmp_path)
+            except Exception:
+                pass
+        if not chosen:
+            raise RuntimeError('encryption key file could not be initialized')
+        _DB_ENCRYPTION_KEY = chosen
         return _DB_ENCRYPTION_KEY
     except Exception:
-        # Last resort only - keeps old behaviour rather than crashing.
+        # Last resort only - keeps old behaviour rather than crashing, but it
+        # must be visible: a changed SECRET_KEY makes existing field data
+        # unreadable, and a silent fallback hides that.
+        try:
+            current_app.logger.critical(
+                'database encryption key unavailable; falling back to SECRET_KEY')
+        except Exception:
+            pass
         return (current_app.config.get('SECRET_KEY') or 'insecure-fallback')
+
+
+def backup_db_encryption_key(dst_dir: str, stem: str):
+    """Write the DB field key beside a database backup, owner-readable only.
+
+    Without this, a restored database cannot decrypt TOTP seeds or API tokens.
+    The backup directory itself must therefore be treated as secret material.
+    """
+    import os as _os
+    from flask import current_app
+    env = (_os.environ.get('DB_ENCRYPTION_KEY') or '').strip()
+    key_path = _os.path.join(current_app.instance_path, 'db_encryption_key.txt')
+    if env:
+        value = env
+    elif _os.path.isfile(key_path):
+        with open(key_path, 'r', encoding='utf-8') as f:
+            value = (f.read() or '').strip()
+    else:
+        return None
+    if not value:
+        return None
+    _os.makedirs(dst_dir, mode=0o700, exist_ok=True)
+    dst = _os.path.join(dst_dir, f'{stem}.key')
+    fd = _os.open(dst, _os.O_WRONLY | _os.O_CREAT | _os.O_TRUNC, 0o600)
+    with _os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write(value)
+    return dst
 
 
 def get_fernet(secret_key: str | None = None):

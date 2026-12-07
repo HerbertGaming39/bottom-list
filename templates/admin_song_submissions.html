@@ -16,7 +16,7 @@
 
     <div class="flex flex-wrap items-center justify-between mb-6 gap-3">
         <form action="{{ url_for('admin.admin_song_submissions') }}" method="GET" class="flex items-center gap-2">
-            <select name="status" onchange="this.form.submit()" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm">
+            <select name="status" data-auto-submit class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-white text-sm">
                 <option value="pending" {{ 'selected' if status == 'pending' else '' }}>Pending</option>
                 <option value="approved" {{ 'selected' if status == 'approved' else '' }}>Approved</option>
                 <option value="rejected" {{ 'selected' if status == 'rejected' else '' }}>Rejected</option>
