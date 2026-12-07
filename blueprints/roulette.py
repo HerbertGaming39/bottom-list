@@ -759,7 +759,8 @@ def roulette_room_spin():
         _touch_player(room, player_id, player_name, now_ts)
         if _clean_game(room.get('game')) == 'gun':
             # The gun is always spun by the owner; it lands on a random live player.
-            if not _is_room_owner(room, player_id) and not _is_staff():
+            # Staff get no exception here: rank must not decide a game outcome.
+            if not _is_room_owner(room, player_id):
                 return jsonify({'error': 'owner_only'}), 403
             rs = _gun_state(room)
             if rs.get('winner'):
@@ -799,7 +800,7 @@ def roulette_room_spin():
             snapshot['level'] = _level_payload(lv)
             return jsonify(snapshot)
         split_spins = bool(room.get('split_spins'))
-        if not split_spins and not _is_room_owner(room, player_id) and not _is_staff():
+        if not split_spins and not _is_room_owner(room, player_id):
             return jsonify({'error': 'owner_only'}), 403
         pool = list(room.get('pool') or [])
         if not pool:
@@ -942,7 +943,7 @@ def roulette_room_skip():
         if not player_id or not _room_member(room, player_id):
             return jsonify({'error': 'not_in_room'}), 403
         split_spins = bool(room.get('split_spins'))
-        if not split_spins and not _is_room_owner(room, player_id) and not _is_staff():
+        if not split_spins and not _is_room_owner(room, player_id):
             return jsonify({'error': 'owner_only'}), 403
         _touch_player(room, player_id, player_name, now_ts)
         pool = [i for i in (room.get('pool') or []) if i != level_id]
@@ -987,7 +988,7 @@ def roulette_room_config():
         room = ROULETTE_ROOMS.get(code)
         if not room:
             return jsonify({'error': 'not_found'}), 404
-        if not (owner_token and owner_token == room.get('owner_token')) and not _is_staff():
+        if not (owner_token and owner_token == room.get('owner_token')):
             return jsonify({'error': 'forbidden'}), 403
         changed_pool = False
         if 'category' in payload:
@@ -1069,7 +1070,7 @@ def roulette_room_reset():
         room = ROULETTE_ROOMS.get(code)
         if not room:
             return jsonify({'error': 'not_found'}), 404
-        if not _is_room_owner(room, player_id) and not _is_staff():
+        if not _is_room_owner(room, player_id):
             return jsonify({'error': 'owner_only'}), 403
         room['pool'] = _ids_for_room(room.get('category'), room.get('verified_mode'),
                                      list(room.get('tags') or []), room.get('top_min'), room.get('top_max'))

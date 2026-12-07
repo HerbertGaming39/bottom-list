@@ -641,6 +641,10 @@ def _get_db_encryption_key() -> str:
             return _DB_ENCRYPTION_KEY
         key_path = _os.path.join(current_app.instance_path, 'db_encryption_key.txt')
         if _os.path.exists(key_path):
+            try:
+                _os.chmod(key_path, 0o600)
+            except Exception:
+                pass
             with open(key_path, 'r', encoding='utf-8') as f:
                 s = (f.read() or '').strip()
                 if s:

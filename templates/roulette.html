@@ -333,7 +333,7 @@ const TAGS = {{ roulette_tags|tojson }};
 const AUTH_USER_ID = {{ auth_user_id|tojson }};
 const AUTH_USERNAME = {{ auth_username|tojson }};
 const IS_AUTH = AUTH_USER_ID !== null;
-const IS_STAFF = {{ 'true' if current_user.is_authenticated and (current_user.is_admin or current_user.is_mod) else 'false' }};
+const IS_STAFF = {{ 'true' if current_user.is_authenticated and user_rank(current_user) in ('mod', 'elder_moderator', 'admin') else 'false' }};
 
 const el = (id) => document.getElementById(id);
 const track = el('track');
@@ -556,8 +556,9 @@ function isOwner() { return !!room && (room.owner_player_id || '') === playerId;
 function canSpinRoom() {
   if (!room) return false;
   // Gun Game: the gun belongs to the room owner only.
-  if (room.game === 'gun') return isOwner() || IS_STAFF;
-  return room.split_spins ? true : (isOwner() || IS_STAFF);
+  // Staff rank never buys a spin or a skip: the server enforces the same rule.
+  if (room.game === 'gun') return isOwner();
+  return room.split_spins ? true : isOwner();
 }
 
 function spinDurationMs() {
@@ -875,7 +876,7 @@ function renderGun() {
     clearTimeout(gunFireTimer);
     gunFireTimer = setTimeout(() => fireGun(liveTarget), 2050);
   }
-  rrAgain.classList.toggle('hidden', !((isOwner() || IS_STAFF) && !!r.winner));
+  rrAgain.classList.toggle('hidden', !(isOwner() && !!r.winner));
 
   const isTarget = liveTarget === playerId;
   const lvl = r.level;
@@ -1134,7 +1135,7 @@ function syncReopen() {
 }
 
 function renderResults(list) {
-  if (playAgainBtn) playAgainBtn.classList.toggle('hidden', !inRoom() || !(isOwner() || IS_STAFF));
+  if (playAgainBtn) playAgainBtn.classList.toggle('hidden', !inRoom() || !isOwner());
   const rows = (list || []).slice().reverse().slice(0, 50);
   if (!rows.length) {
     resultsEl.innerHTML = '<div class="text-sm text-gray-500">No results yet.</div>';

@@ -639,7 +639,7 @@ def _record_bcoin_reward(level):
         return 1
 
 
-def _award_record_bcoins(record, level):
+def _award_record_bcoins(record, level, commit=True):
     """Pay a record's bcoin reward exactly once.
 
     Points are recomputed from approved records, but bcoins are a stored
@@ -655,11 +655,12 @@ def _award_record_bcoins(record, level):
     user.bcoins = (user.bcoins or 0) + amt
     user.total_bcoins_earned = (user.total_bcoins_earned or 0) + amt
     record.bcoins_paid_at = datetime.utcnow()
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return amt
 
 
-def _revoke_record_bcoins(record, level):
+def _revoke_record_bcoins(record, level, commit=True):
     """Take back a payout when an approved record is rejected."""
     if record.bcoins_paid_at is None:
         return 0
@@ -669,8 +670,32 @@ def _revoke_record_bcoins(record, level):
         user.bcoins = max(0, (user.bcoins or 0) - amt)
         user.total_bcoins_earned = max(0, (user.total_bcoins_earned or 0) - amt)
     record.bcoins_paid_at = None
-    db.session.commit()
+    if commit:
+        db.session.commit()
     return amt
+
+
+def _claim_status(model, row_id, new_status, expected_status=None):
+    """Atomically claim a moderation transition.
+
+    The conditional status write and any payout/insert done by the caller run
+    in one transaction, so two moderators cannot both win from a stale read.
+    SQLite serializes the UPDATE; the loser gets rowcount 0 and must reload.
+    """
+    from sqlalchemy import update as _sa_update
+    stmt = _sa_update(model).where(model.id == int(row_id))
+    if expected_status is not None:
+        stmt = stmt.where(model.status == expected_status)
+    else:
+        stmt = stmt.where(model.status != new_status)
+    result = db.session.execute(
+        stmt.values(status=new_status).execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
+
+
+def _claim_record_status(record_id, new_status, expected_status=None):
+    return _claim_status(Record, record_id, new_status, expected_status)
 
 
 def _refuse_self_approval(record_or_sub, kind='record'):
@@ -696,14 +721,20 @@ def approve_record(record_id):
     if _refuse_self_approval(record):
         return redirect(url_for('admin.admin_dashboard'))
     old_status = record.status
-    record.status = 'approved'
+    if not _claim_record_status(record.id, 'approved'):
+        db.session.rollback()
+        flash('That record was already handled by another moderator.', 'info')
+        return redirect(url_for('admin.admin_dashboard'))
+    db.session.expire(record)
+    level = db.session.get(Level, record.level_id)
+    # The payout is part of the same transaction as the status change.
+    _award_record_bcoins(record, level, commit=False)
     db.session.commit()
     try:
         recalc_user_points_for_users([record.user_id])
     except Exception:
         pass
     if old_status != 'approved':
-        level = db.session.get(Level, record.level_id)
         proof = record.video_url or ''
         if not proof and getattr(record, 'proof_image_filename', ''):
             try:
@@ -713,8 +744,6 @@ def approve_record(record_id):
                 pass
         send_discord_message(f'Proof approved by {current_user.username} for "{level.name if level else "level"}". Proof: {proof}', event_type='record_approved')
         add_site_log('points_change', f'{current_user.username} approved record for {record.user.username} on "{level.name if level else "level"}".', actor_user_id=current_user.id)
-        # Award bcoins for the beaten level (once per record)
-        _award_record_bcoins(record, level)
     flash('Record approved', 'success')
     return redirect(url_for('admin.admin_dashboard'))
 
@@ -724,7 +753,15 @@ def approve_record(record_id):
 def reject_record(record_id):
     _require_perm('moderate_records')
     record = Record.query.get_or_404(record_id)
-    record.status = 'rejected'
+    if not _claim_record_status(record.id, 'rejected'):
+        db.session.rollback()
+        flash('That record was already rejected by another moderator.', 'info')
+        return redirect(url_for('admin.admin_dashboard'))
+    db.session.expire(record)
+    level = db.session.get(Level, record.level_id)
+    # Revoke inside the same transaction that changed the status. If an approve
+    # won the race first, the marker is visible here and the payout is removed.
+    _revoke_record_bcoins(record, level, commit=False)
     db.session.commit()
     # A rejected record must stop paying its points immediately; the leaderboard
     # uses approved records live, but user.points is a stored total.
@@ -732,8 +769,6 @@ def reject_record(record_id):
         recalc_user_points_for_users([int(record.user_id)])
     except Exception:
         pass
-    level = db.session.get(Level, record.level_id)
-    _revoke_record_bcoins(record, level)
     add_site_log('admin_action', f'{current_user.username} rejected record for {record.user.username} on "{level.name if level else "level"}".', actor_user_id=current_user.id)
     flash('Record rejected', 'success')
     return redirect(url_for('admin.admin_dashboard'))
@@ -746,7 +781,13 @@ def reapprove_record(record_id):
     record = Record.query.get_or_404(record_id)
     if _refuse_self_approval(record):
         return redirect(url_for('admin.admin_dashboard'))
-    record.status = 'approved'
+    if not _claim_record_status(record.id, 'approved', expected_status='rejected'):
+        db.session.rollback()
+        flash('That record is no longer rejected, so it was not paid again.', 'info')
+        return redirect(url_for('admin.admin_dashboard'))
+    db.session.expire(record)
+    level = db.session.get(Level, record.level_id)
+    _award_record_bcoins(record, level, commit=False)
     db.session.commit()
     try:
         recalc_user_points_for_users([record.user_id])
@@ -754,9 +795,7 @@ def reapprove_record(record_id):
         # Never swallow silently: a failure here means points and the record
         # table can diverge with no trace.
         current_app.logger.warning('point recalc failed for user %s: %s', record.user_id, exc)
-    level = db.session.get(Level, record.level_id)
     add_site_log('points_change', f'{current_user.username} re-approved rejected record for {record.user.username} on "{level.name if level else "level"}".', actor_user_id=current_user.id)
-    _award_record_bcoins(record, level)
     flash('Record re-approved', 'success')
     return redirect(url_for('admin.admin_dashboard'))
 
@@ -770,6 +809,8 @@ def delete_record(record_id):
     user_id = int(record.user_id)
     level = db.session.get(Level, record.level_id)
     level_name = level.name if level else ''
+    # Deleting an approved record must not leave its payout behind.
+    _revoke_record_bcoins(record, level, commit=False)
     db.session.delete(record)
     db.session.commit()
     try:
@@ -808,21 +849,30 @@ def admin_edit_record(record_id):
         # way around the separation-of-duties check.
         if new_status == 'approved' and old_status != 'approved' and _refuse_self_approval(record):
             return redirect(url_for('admin.admin_dashboard'))
+        # Edit only the version this form was rendered from. If another
+        # moderator changed the status meanwhile, refuse instead of silently
+        # overwriting their decision (and paying or revoking twice).
+        if not _claim_record_status(record.id, new_status, expected_status=old_status):
+            db.session.rollback()
+            flash('This record changed while you were editing it. Reload and try again.', 'danger')
+            return redirect(url_for('admin.admin_edit_record', record_id=record.id))
+        db.session.expire(record)
         record.device = (request.form.get('device') or 'pc').strip().lower()
-        record.status = new_status
         record.video_url = (request.form.get('video_url') or '').strip()
         record.comment = (request.form.get('comment') or '').strip()
         record.beaten_on_vc = bool(request.form.get('beaten_on_vc'))
+        level = db.session.get(Level, record.level_id)
+        if new_status != old_status:
+            if new_status == 'approved':
+                _award_record_bcoins(record, level, commit=False)
+            elif old_status == 'approved':
+                _revoke_record_bcoins(record, level, commit=False)
         db.session.commit()
-        if record.status != old_status:
+        if new_status != old_status:
             try:
                 recalc_user_points_for_users([int(record.user_id)])
             except Exception:
                 pass
-            if record.status == 'approved':
-                _award_record_bcoins(record, db.session.get(Level, record.level_id))
-            elif old_status == 'approved':
-                _revoke_record_bcoins(record, db.session.get(Level, record.level_id))
         add_site_log('admin_action', f'{current_user.username} edited record {record.id} for {record.user.username}.', actor_user_id=current_user.id)
         flash('Record updated.', 'success')
         return redirect(url_for('admin.admin_dashboard'))
@@ -849,13 +899,24 @@ def bulk_approve_records():
             if mine:
                 records = [rec for rec in records if int(rec.user_id) != int(current_user.id)]
                 flash(f'Skipped {len(mine)} of your own record(s): another moderator must review them.', 'warning')
-        changed = sum(1 for rec in records if rec.status != new_status)
+        changed = 0
         for rec in records:
-            rec.status = new_status
+            old = rec.status
+            if old == new_status:
+                continue
+            if not _claim_record_status(rec.id, new_status, expected_status=old):
+                continue
+            db.session.expire(rec)
+            level = db.session.get(Level, rec.level_id)
+            if new_status == 'approved':
+                _award_record_bcoins(rec, level, commit=False)
+            elif old == 'approved':
+                _revoke_record_bcoins(rec, level, commit=False)
             try:
                 affected_user_ids.add(int(rec.user_id))
             except Exception:
                 pass
+            changed += 1
         db.session.commit()
         try:
             recalc_user_points_for_users(sorted(list(affected_user_ids)))
@@ -896,27 +957,27 @@ def approve_level_submission(sub_id):
     sub = LevelSubmission.query.get_or_404(sub_id)
     if _refuse_self_approval(sub, 'level submission'):
         return redirect(url_for('admin.admin_dashboard'))
-    if sub.status != 'approved':
-        sub.status = 'approved'
-        new_level = Level(name=sub.name, creator=sub.creator, video_url=sub.video_url)
-        if getattr(sub, 'gd_level_id', None):
-            new_level.gd_level_id = sub.gd_level_id
-        if getattr(sub, 'proposed_position', None):
-            try:
-                pos = int(sub.proposed_position)
-                if pos > 0:
-                    new_level.position = pos
-            except Exception:
-                pass
-        if getattr(sub, 'thumbnail_filename', None):
-            new_level.thumbnail_filename = sub.thumbnail_filename
-        db.session.add(new_level)
-        db.session.commit()
-        send_discord_message(f'Level submission accepted: "{new_level.name}" by {new_level.creator}, approved by {current_user.username}.', event_type='level_submission_approved')
-        add_site_log('admin_action', f'{current_user.username} approved level submission "{new_level.name}".', actor_user_id=current_user.id)
-        flash('Level submission approved.', 'success')
-    else:
-        flash('Submission already approved.', 'info')
+    if not _claim_status(LevelSubmission, sub.id, 'approved', expected_status='pending'):
+        db.session.rollback()
+        flash('Submission was already handled by another moderator.', 'info')
+        return redirect(url_for('admin.admin_dashboard'))
+    new_level = Level(name=sub.name, creator=sub.creator, video_url=sub.video_url)
+    if getattr(sub, 'gd_level_id', None):
+        new_level.gd_level_id = sub.gd_level_id
+    if getattr(sub, 'proposed_position', None):
+        try:
+            pos = int(sub.proposed_position)
+            if pos > 0:
+                new_level.position = pos
+        except Exception:
+            pass
+    if getattr(sub, 'thumbnail_filename', None):
+        new_level.thumbnail_filename = sub.thumbnail_filename
+    db.session.add(new_level)
+    db.session.commit()
+    send_discord_message(f'Level submission accepted: "{new_level.name}" by {new_level.creator}, approved by {current_user.username}.', event_type='level_submission_approved')
+    add_site_log('admin_action', f'{current_user.username} approved level submission "{new_level.name}".', actor_user_id=current_user.id)
+    flash('Level submission approved.', 'success')
     return redirect(url_for('admin.admin_dashboard'))
 
 
@@ -925,7 +986,10 @@ def approve_level_submission(sub_id):
 def reject_level_submission(sub_id):
     _require_perm('moderate_submissions')
     sub = LevelSubmission.query.get_or_404(sub_id)
-    sub.status = 'rejected'
+    if not _claim_status(LevelSubmission, sub.id, 'rejected', expected_status='pending'):
+        db.session.rollback()
+        flash('Submission was already handled by another moderator.', 'info')
+        return redirect(url_for('admin.admin_dashboard'))
     db.session.commit()
     add_site_log('admin_action', f'{current_user.username} rejected level submission "{sub.name}".', actor_user_id=current_user.id)
     flash('Level submission rejected', 'success')
@@ -2014,32 +2078,36 @@ def admin_song_submissions():
 def approve_song_submission(sub_id):
     _require_perm('moderate_submissions')
     sub = SongSubmission.query.get_or_404(sub_id)
-    if sub.status == 'pending':
-        level = sub.level or (Level.query.filter_by(gd_level_id=sub.gd_level_id).first() if sub.gd_level_id else None)
-        if not level:
-            flash('Cannot approve: no associated level found.', 'error')
-            return redirect(url_for('admin.admin_song_submissions'))
-        src_path = _static_file_path('pending_songs', sub.song_filename)
-        dst_path = _static_file_path('songs', sub.song_filename)
-        if not src_path or not dst_path:
-            flash('Cannot approve: stored filename is invalid.', 'error')
-            return redirect(url_for('admin.admin_song_submissions'))
-        if not os.path.isfile(src_path):
-            flash('Cannot approve: the pending audio file is missing.', 'error')
-            return redirect(url_for('admin.admin_song_submissions'))
-        try:
-            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-            shutil.move(src_path, dst_path)
-        except Exception as e:
-            flash(f'Error moving file: {str(e)[:100]}', 'error')
-            return redirect(url_for('admin.admin_song_submissions'))
-        sub.status = 'approved'
-        sub.reviewed_at = datetime.utcnow()
-        sub.reviewed_by_user_id = current_user.id
-        db.session.commit()
-        flash(f'Song submission approved for {level.name}.', 'success')
-    else:
+    if not _claim_status(SongSubmission, sub.id, 'approved', expected_status='pending'):
+        db.session.rollback()
         flash('Submission already processed.', 'info')
+        return redirect(url_for('admin.admin_song_submissions'))
+    level = sub.level or (Level.query.filter_by(gd_level_id=sub.gd_level_id).first() if sub.gd_level_id else None)
+    if not level:
+        db.session.rollback()
+        flash('Cannot approve: no associated level found.', 'error')
+        return redirect(url_for('admin.admin_song_submissions'))
+    src_path = _static_file_path('pending_songs', sub.song_filename)
+    dst_path = _static_file_path('songs', sub.song_filename)
+    if not src_path or not dst_path:
+        db.session.rollback()
+        flash('Cannot approve: stored filename is invalid.', 'error')
+        return redirect(url_for('admin.admin_song_submissions'))
+    if not os.path.isfile(src_path):
+        db.session.rollback()
+        flash('Cannot approve: the pending audio file is missing.', 'error')
+        return redirect(url_for('admin.admin_song_submissions'))
+    try:
+        os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+        shutil.move(src_path, dst_path)
+    except Exception as e:
+        db.session.rollback()
+        flash(f'Error moving file: {str(e)[:100]}', 'error')
+        return redirect(url_for('admin.admin_song_submissions'))
+    sub.reviewed_at = datetime.utcnow()
+    sub.reviewed_by_user_id = current_user.id
+    db.session.commit()
+    flash(f'Song submission approved for {level.name}.', 'success')
     return redirect(url_for('admin.admin_song_submissions'))
 
 
@@ -2048,15 +2116,15 @@ def approve_song_submission(sub_id):
 def reject_song_submission(sub_id):
     _require_perm('moderate_submissions')
     sub = SongSubmission.query.get_or_404(sub_id)
-    if sub.status == 'pending':
-        sub.status = 'rejected'
-        sub.reviewed_at = datetime.utcnow()
-        sub.reviewed_by_user_id = current_user.id
-        db.session.commit()
-        _remove_static_file('pending_songs', sub.song_filename)
-        flash(f'Song submission rejected: {sub.original_filename}', 'success')
-    else:
+    if not _claim_status(SongSubmission, sub.id, 'rejected', expected_status='pending'):
+        db.session.rollback()
         flash('Submission already processed.', 'info')
+        return redirect(url_for('admin.admin_song_submissions'))
+    sub.reviewed_at = datetime.utcnow()
+    sub.reviewed_by_user_id = current_user.id
+    db.session.commit()
+    _remove_static_file('pending_songs', sub.song_filename)
+    flash(f'Song submission rejected: {sub.original_filename}', 'success')
     return redirect(url_for('admin.admin_song_submissions'))
 
 
