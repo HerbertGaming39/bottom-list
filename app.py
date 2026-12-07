@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import time
+import traceback
 import uuid
 
 from flask import (
@@ -356,9 +357,103 @@ def _start_timer():
 def _log_request(resp):
     if getattr(request, '_start_time', None):
         elapsed = time.monotonic() - request._start_time
-        if elapsed > 5.0 or resp.status_code >= 500:
+        if request.path.startswith('/api/'):
+            _log_api_call(resp, elapsed)
+        elif elapsed > 5.0 or resp.status_code >= 500:
             app.logger.warning('%s %s %s %.2fs', request.method, request.path, resp.status_code, elapsed)
     return resp
+
+
+# ── API logging ────────────────────────────────────────────────────────────────
+# Query-string values can carry tokens or passwords, so redact by key name.
+_API_LOG_REDACT = ('token', 'password', 'secret', 'key', 'csrf', 'state')
+
+
+def _api_query_summary() -> str:
+    try:
+        parts = []
+        total = 0
+        for key, value in request.args.items():
+            if any(marker in key.lower() for marker in _API_LOG_REDACT):
+                shown = '[redacted]'
+            else:
+                shown = str(value).replace('\n', ' ').replace('\r', ' ')[:80]
+            segment = f'{key}={shown}'
+            if total + len(segment) > 300:
+                parts.append('…')
+                break
+            parts.append(segment)
+            total += len(segment) + 2
+        return ', '.join(parts)
+    except Exception:
+        return ''
+
+
+def _api_error_detail(resp) -> str:
+    try:
+        data = resp.get_json(silent=True)
+        if isinstance(data, dict):
+            for key in ('error', 'message', 'detail'):
+                value = data.get(key)
+                if value:
+                    return str(value).replace('\n', ' ')[:200]
+    except Exception:
+        pass
+    return ''
+
+
+def _current_actor_id():
+    try:
+        if getattr(current_user, 'is_authenticated', False):
+            return current_user.id
+    except Exception:
+        pass
+    return None
+
+
+def _log_api_call(resp, elapsed):
+    """Write a detailed api_call entry for meaningful API traffic.
+
+    Successful polling GETs (roulette room state runs every two seconds) are
+    skipped; writes, errors and slow requests are always recorded.
+    """
+    try:
+        method = (request.method or 'GET').upper()
+        if method in ('GET', 'HEAD') and resp.status_code < 400 and elapsed <= 2.0:
+            return
+        actor_id = _current_actor_id()
+        bits = [f'{method} {request.path} -> {resp.status_code} in {elapsed:.2f}s']
+        if request.endpoint:
+            bits.append(f'endpoint={request.endpoint}')
+        query = _api_query_summary()
+        if query:
+            bits.append(f'query: {query}')
+        if actor_id:
+            try:
+                username = getattr(current_user, 'username', '') or ''
+                rank = getattr(current_user, 'rank', '') or ''
+                bits.append(f'user={username} (id={actor_id}, rank={rank})')
+            except Exception:
+                bits.append(f'user_id={actor_id}')
+        else:
+            bits.append('user=anonymous')
+        try:
+            from utils.security import client_ip
+            ip = client_ip()
+        except Exception:
+            ip = ''
+        if ip:
+            bits.append(f'ip={ip}')
+        error = _api_error_detail(resp)
+        if error:
+            bits.append(f'error={error}')
+        add_site_log('api_call', ' | '.join(bits), actor_user_id=actor_id,
+                     send_to_discord=False)
+    except Exception as exc:
+        try:
+            app.logger.error('api log write failed: %s: %s', type(exc).__name__, exc)
+        except Exception:
+            pass
 
 
 # ── Last-seen heartbeat ────────────────────────────────────────────────────────
@@ -545,6 +640,35 @@ from flask import render_template
 from werkzeug.exceptions import RequestEntityTooLarge
 
 
+def _site_error_summary(exc) -> str:
+    """One line for the site log: the error, the line that raised it, and the
+    request that was being served. No full traceback and no file paths."""
+    error = getattr(exc, 'original_exception', None) or exc
+    name = type(error).__name__
+    detail = ' '.join(str(error).split())[:300] or 'no message'
+    where = ''
+    try:
+        frames = traceback.extract_tb(error.__traceback__)
+        if frames:
+            last = frames[-1]
+            where = f' ({os.path.basename(last.filename)}:{last.lineno} in {last.name})'
+    except Exception:
+        pass
+    try:
+        req = f'{request.method} {request.path}'
+    except Exception:
+        req = ''
+    return f'{name}: {detail}{where}' + (f' | {req}' if req else '')
+
+
+def _write_error_site_log(exc):
+    try:
+        add_site_log('error', _site_error_summary(exc),
+                     actor_user_id=_current_actor_id(), send_to_discord=False)
+    except Exception:
+        pass
+
+
 @app.errorhandler(RequestEntityTooLarge)
 def _handle_too_large(_e):
     flash('File too large (max 10MB).', 'danger')
@@ -580,6 +704,7 @@ def _handle_500(_e):
     import traceback, sys
     tb = traceback.format_exc()
     app.logger.error('500 error: %s', tb)
+    _write_error_site_log(_e)
     _notify_discord_error('500 Server Error', f'`{request.method} {request.path}`\n```{tb[-1500:]}```')
     return render_template('error.html', error_code=500, error_title='Server Error', error_message='Something went wrong on our end. Please try again later.'), 500
 
@@ -593,6 +718,7 @@ def _handle_uncaught(exc):
     import traceback, sys
     tb = traceback.format_exc()
     app.logger.error('Unhandled exception: %s', tb)
+    _write_error_site_log(exc)
     _notify_discord_error('Unhandled Exception', f'`{request.method} {request.path}`\n```{tb[-1500:]}```')
     return render_template('error.html', error_code=500, error_title='Server Error', error_message='Something went wrong on our end. Please try again later.'), 500
 

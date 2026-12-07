@@ -210,17 +210,58 @@ def ensure_schema():
         _rollback()
 
     # ── site_log ───────────────────────────────────────────────────────────
+    # Legacy databases still have the pre-rename event_type/message columns,
+    # both NOT NULL. The model writes kind/body, so every insert failed with
+    # "NOT NULL constraint failed: site_log.event_type" and the admin log
+    # panel silently stayed empty. Rebuild the table once, keeping history.
     try:
         info = db.session.execute(text("PRAGMA table_info(site_log)")).fetchall()
         if info:
             cols = [row[1] for row in info]
-            if "kind" not in cols:
-                db.session.execute(text("ALTER TABLE site_log ADD COLUMN kind TEXT DEFAULT ''"))
+            if "event_type" in cols or "message" in cols:
+                kind_parts = []
+                if "kind" in cols:
+                    kind_parts.append("NULLIF(kind, '')")
                 if "event_type" in cols:
-                    db.session.execute(text("UPDATE site_log SET kind=event_type WHERE kind IS NULL OR kind=''"))
-                db.session.commit()
-    except Exception:
+                    kind_parts.append("NULLIF(event_type, '')")
+                kind_parts.append("'event'")
+                body_parts = []
+                if "body" in cols:
+                    body_parts.append("NULLIF(body, '')")
+                if "message" in cols:
+                    body_parts.append("NULLIF(message, '')")
+                body_parts.append("''")
+                db.session.execute(text("DROP TABLE IF EXISTS site_log_new"))
+                db.session.execute(text(
+                    "CREATE TABLE site_log_new ("
+                    "id INTEGER NOT NULL PRIMARY KEY, "
+                    "kind VARCHAR(50) NOT NULL, "
+                    "body TEXT NOT NULL DEFAULT '', "
+                    "created_at DATETIME, "
+                    "actor_user_id INTEGER, "
+                    "FOREIGN KEY(actor_user_id) REFERENCES user (id))"))
+                db.session.execute(text(
+                    "INSERT INTO site_log_new (id, kind, body, created_at, actor_user_id) "
+                    f"SELECT id, COALESCE({', '.join(kind_parts)}), "
+                    f"COALESCE({', '.join(body_parts)}), created_at, actor_user_id "
+                    "FROM site_log"))
+                db.session.execute(text("DROP TABLE site_log"))
+                db.session.execute(text("ALTER TABLE site_log_new RENAME TO site_log"))
+            else:
+                _add_col_if_missing(cols, "site_log", "kind", "TEXT DEFAULT ''")
+                _add_col_if_missing(cols, "site_log", "body", "TEXT")
+            db.session.execute(text(
+                "CREATE INDEX IF NOT EXISTS idx_site_log_kind_created "
+                "ON site_log(kind, created_at)"))
+            db.session.commit()
+    except Exception as exc:
         _rollback()
+        try:
+            from flask import current_app
+            current_app.logger.error(
+                'site_log migration failed: %s: %s', type(exc).__name__, exc)
+        except Exception:
+            pass
 
     # ── user_block ────────────────────────────────────────────────────────
     try:

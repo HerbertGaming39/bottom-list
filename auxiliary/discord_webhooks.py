@@ -341,9 +341,17 @@ def add_site_log(event_type: str, message: str, actor_user_id=None, send_to_disc
         row = SiteLog(kind=ev, body=msg, actor_user_id=actor_user_id)
         db.session.add(row)
         db.session.commit()
-    except Exception:
+    except Exception as exc:
         try:
             db.session.rollback()
+        except Exception:
+            pass
+        # A log write must never break the action it records, but failing
+        # silently hid a broken table for months. Keep the user flow, surface
+        # the cause in app.log.
+        try:
+            current_app.logger.error(
+                'site log write failed (%s): %s: %s', ev, type(exc).__name__, exc)
         except Exception:
             pass
     if not send_to_discord:
