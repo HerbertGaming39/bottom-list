@@ -698,7 +698,7 @@
         </div>
     </div>
 
-    <div class="glass-panel p-6 rounded-lg mt-8">
+    <div id="sec-maintenance" class="glass-panel p-6 rounded-lg mt-8">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
             <h2 class="text-xl font-bold text-white">Maintenance</h2>
             <button type="button" class="text-xs px-2 py-1 rounded bg-slate-800 text-gray-200 hover:bg-slate-700 panel-toggle" data-panel="maintenance-panel">Hide</button>
@@ -981,6 +981,19 @@ for (const btn of document.querySelectorAll('.panel-toggle')) {
         btn.textContent = hidden ? 'Show' : 'Hide'
     })
 }
+
+// The "System Maintenance" shortcut jumps to #sec-maintenance. If the panel
+// was collapsed in localStorage, reveal it so the target is actually visible.
+function revealMaintenancePanel() {
+    if (location.hash !== '#sec-maintenance') return
+    if (isPanelHidden('maintenance-panel')) {
+        setPanelHidden('maintenance-panel', false)
+        const btn = document.querySelector('.panel-toggle[data-panel="maintenance-panel"]')
+        if (btn) btn.textContent = 'Hide'
+    }
+}
+revealMaintenancePanel()
+window.addEventListener('hashchange', revealMaintenancePanel)
 
 // Admin panel mode switching (Baby, Easy, Advanced)
 (function() {
