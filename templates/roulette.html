@@ -33,6 +33,11 @@
       100% { box-shadow: 0 0 0 18px rgba(239,68,68,0); }
     }
     .rr-hit { animation: rr-hit 800ms ease-out; }
+    /* The wheel is the game feedback; keep it spinning even when the account's
+       reduce-motion setting shortens every other transition. */
+    body.reduce-motion #track {
+      transition-duration: var(--rr-wheel-duration, 3500ms) !important;
+    }
   </style>
 
   <div class="max-w-6xl mx-auto mt-8 space-y-6">
@@ -656,6 +661,7 @@ function animateWheel(level, done) {
   goalEl.textContent = '';
   animEndHandler = onEnd;
   track.addEventListener('transitionend', onEnd);
+  track.style.setProperty('--rr-wheel-duration', `${duration}ms`);
   track.style.transition = `transform ${duration}ms cubic-bezier(0.1, 0.7, 0, 1)`;
   track.style.transform = `translateX(-${target}px)`;
   guard = setTimeout(finish, duration + 150);
