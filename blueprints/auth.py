@@ -8,7 +8,6 @@ import urllib.parse
 import urllib.request
 import urllib.error
 import json
-import threading
 import time
 from datetime import datetime
 
@@ -25,6 +24,11 @@ from auxiliary.settings_helpers import (
 from auxiliary.discord_webhooks import add_site_log, discord_oauth_ready
 from auxiliary.discord_webhooks import (
     get_discord_client_id, get_discord_client_secret, get_discord_redirect_uri
+)
+from auxiliary.throttle import (
+    is_locked as totp_throttle_locked,
+    register_failure as totp_throttle_failure,
+    clear_failures as totp_throttle_clear,
 )
 from utils.security import (
     get_csrf_token, validate_csrf, verify_captcha, trim_pw,
@@ -62,43 +66,34 @@ def _safe_next(raw: str, fallback: str = '') -> str:
 
 # The address-based rate limit alone lets an attacker who holds the Discord
 # account try codes from many addresses. Count failures on the account too.
-_TOTP_FAILURES: dict[str, list[float]] = {}
-_TOTP_FAIL_LOCK = threading.Lock()
+# The counter is stored in SQLite so every worker shares one budget, and a
+# restart cannot hand an attacker a fresh set of guesses.
 _TOTP_FAIL_LIMIT = 10
 _TOTP_FAIL_WINDOW = 900
 
 
 def _totp_failure_key(user) -> str:
     try:
-        return str(int(user.id))
+        ident = str(int(user.id))
     except Exception:
-        return str(getattr(user, 'id', ''))
+        ident = str(getattr(user, 'id', ''))
+    return f'totp:{ident}'
 
 
 def _totp_locked(user) -> bool:
-    key = _totp_failure_key(user)
-    now = time.time()
-    with _TOTP_FAIL_LOCK:
-        hits = [t for t in (_TOTP_FAILURES.get(key) or []) if (now - t) < _TOTP_FAIL_WINDOW]
-        if hits:
-            _TOTP_FAILURES[key] = hits
-        else:
-            _TOTP_FAILURES.pop(key, None)
-        return len(hits) >= _TOTP_FAIL_LIMIT
+    return totp_throttle_locked(_totp_failure_key(user))
 
 
 def _note_totp_failure(user) -> None:
-    key = _totp_failure_key(user)
-    now = time.time()
-    with _TOTP_FAIL_LOCK:
-        hits = [t for t in (_TOTP_FAILURES.get(key) or []) if (now - t) < _TOTP_FAIL_WINDOW]
-        hits.append(now)
-        _TOTP_FAILURES[key] = hits[-_TOTP_FAIL_LIMIT:]
+    totp_throttle_failure(
+        _totp_failure_key(user),
+        limit=_TOTP_FAIL_LIMIT,
+        window_seconds=_TOTP_FAIL_WINDOW,
+    )
 
 
 def _clear_totp_failures(user) -> None:
-    with _TOTP_FAIL_LOCK:
-        _TOTP_FAILURES.pop(_totp_failure_key(user), None)
+    totp_throttle_clear(_totp_failure_key(user))
 
 
 def _totp_ok(user, code: str) -> bool:

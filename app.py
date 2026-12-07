@@ -76,7 +76,9 @@ def _inject_csp_nonce():
     return {'csp_nonce': _csp_nonce}
 
 # ── Logging setup ──────────────────────────────────────────────────────────────
-_log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs')
+# Tests and alternate deployments can point logs at a writable directory.
+_log_dir = (os.environ.get('BOTTOMLIST_LOG_DIR') or '').strip() or \
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs')
 os.makedirs(_log_dir, exist_ok=True)
 
 from logging.handlers import RotatingFileHandler
@@ -185,6 +187,15 @@ with app.app_context():
         _db.session.commit()
     if 'disable_reason' not in user_cols:
         _db.session.execute(_sa.text('ALTER TABLE user ADD COLUMN disable_reason VARCHAR(300)'))
+        _db.session.commit()
+    if 'private_profile' not in user_cols:
+        _db.session.execute(_sa.text('ALTER TABLE user ADD COLUMN private_profile BOOLEAN DEFAULT 0'))
+        _db.session.commit()
+    if 'show_discord_tag' not in user_cols:
+        _db.session.execute(_sa.text('ALTER TABLE user ADD COLUMN show_discord_tag BOOLEAN DEFAULT 1'))
+        _db.session.commit()
+    if 'reduce_motion' not in user_cols:
+        _db.session.execute(_sa.text('ALTER TABLE user ADD COLUMN reduce_motion BOOLEAN DEFAULT 0'))
         _db.session.commit()
 
 # ── Login manager ──────────────────────────────────────────────────────────────

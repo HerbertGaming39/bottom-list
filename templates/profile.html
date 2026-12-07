@@ -48,7 +48,11 @@
                 {% if user.discord_id %}
                 <div class="text-indigo-400 flex items-center" title="Discord linked">
                     <img src="{{ url_for('main.discord_icon_png') }}" alt="Discord" class="w-6 h-6 mr-1">
+                    {% if user.show_discord_tag != False and (user.discord_tag or user.discord_username) %}
+                    <span class="text-sm text-gray-300">{{ user.discord_tag or user.discord_username }}</span>
+                    {% else %}
                     <span class="text-sm text-gray-300">Discord linked</span>
+                    {% endif %}
                 </div>
                 {% endif %}
             </div>

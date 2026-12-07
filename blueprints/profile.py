@@ -50,6 +50,9 @@ def user_profile(user_id):
             abort(429)
     user = User.query.get_or_404(user_id)
     is_self = getattr(current_user, 'is_authenticated', False) and int(getattr(current_user, 'id', 0)) == int(user.id)
+    is_staff = getattr(current_user, 'is_authenticated', False) and has_perm(current_user, 'access_admin')
+    if getattr(user, 'private_profile', False) and not is_self and not is_staff:
+        return render_template('profile_private.html', user=user)
 
     records = Record.query.filter_by(user_id=user.id).all() if is_self else Record.query.filter_by(user_id=user.id, status='approved').all()
     # Same rule as records: pending and rejected submissions (with their proof
@@ -358,6 +361,9 @@ def settings():
             flash('Two-factor authentication disabled.', 'success')
             return redirect(url_for('profile.settings'))
 
+        current_user.private_profile = bool(request.form.get('private_profile'))
+        current_user.show_discord_tag = bool(request.form.get('show_discord_tag'))
+        current_user.reduce_motion = bool(request.form.get('reduce_motion'))
         db.session.commit()
         add_site_log('settings_edit', f'{current_user.username} edited settings.', actor_user_id=current_user.id)
         flash('Settings saved.', 'success')
@@ -723,6 +729,9 @@ def user_stats(user_id):
         abort(429)
     user = User.query.get_or_404(user_id)
     is_self = getattr(current_user, 'is_authenticated', False) and int(getattr(current_user, 'id', 0)) == int(user.id)
+    is_staff = getattr(current_user, 'is_authenticated', False) and has_perm(current_user, 'access_admin')
+    if getattr(user, 'private_profile', False) and not is_self and not is_staff:
+        return render_template('profile_private.html', user=user)
 
     def total_lvls(lt):
         return Level.query.filter(Level.is_verified == True, Level.list_type == lt, Level.position.isnot(None)).count()

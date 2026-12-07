@@ -55,3 +55,7 @@ logs/
 backups/
 NUL
 .pytest_cache/
+
+# Local test tooling and screenshots
+.playwright-browsers/
+tests/artifacts/

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <div class="glass-panel p-8 rounded-lg text-center">
+        <h1 class="text-2xl font-bold text-white mb-2">{{ user.public_name }}</h1>
+        <p class="text-gray-300">This profile is private.</p>
+        <p class="text-sm text-gray-500 mt-2">The owner has chosen to hide their records, stats and activity.</p>
+        <a href="{{ url_for('main.home') }}" class="inline-block mt-6 bg-slate-700 hover:bg-slate-600 text-white text-sm px-4 py-2 rounded">Back to the list</a>
+    </div>
+</div>
+{% endblock %}

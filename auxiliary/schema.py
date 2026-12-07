@@ -68,6 +68,9 @@ def ensure_schema():
             ("equipped_background_item_id", "INTEGER"),
             ("equipped_deco_item_id",       "INTEGER"),
             ("totp_last_counter",           "INTEGER"),
+            ("private_profile",             "INTEGER DEFAULT 0"),
+            ("show_discord_tag",            "INTEGER DEFAULT 1"),
+            ("reduce_motion",               "INTEGER DEFAULT 0"),
         ]:
             _add_col_if_missing(cols, "user", col, definition)
 

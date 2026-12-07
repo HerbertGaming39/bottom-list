@@ -17,6 +17,33 @@
             </div>
 
             <div class="mt-2 mb-6">
+                <div class="text-sm font-semibold text-gray-200 mb-2">Privacy and comfort</div>
+                <div class="space-y-3 text-sm text-gray-300">
+                    <div>
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" name="private_profile" value="1" class="rounded border-slate-600 bg-slate-800 text-blue-500" {% if current_user.private_profile %}checked{% endif %}>
+                            <span>Private profile</span>
+                        </label>
+                        <div class="text-xs text-gray-500 mt-1 pl-6">Only you and staff can see your records, stats and activity. Your name and points still appear on the leaderboard.</div>
+                    </div>
+                    <div>
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" name="show_discord_tag" value="1" class="rounded border-slate-600 bg-slate-800 text-blue-500" {% if current_user.show_discord_tag != False %}checked{% endif %}>
+                            <span>Show my Discord tag on my profile</span>
+                        </label>
+                        <div class="text-xs text-gray-500 mt-1 pl-6">When off, visitors only see that your Discord account is linked.</div>
+                    </div>
+                    <div>
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" name="reduce_motion" value="1" class="rounded border-slate-600 bg-slate-800 text-blue-500" {% if current_user.reduce_motion %}checked{% endif %}>
+                            <span>Reduce motion</span>
+                        </label>
+                        <div class="text-xs text-gray-500 mt-1 pl-6">Turns off most animations and transitions for this account.</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-2 mb-6">
                 <div class="text-sm font-semibold text-gray-200 mb-2">Notifications</div>
                 <div class="space-y-2 text-sm text-gray-300">
                     <label class="flex items-center gap-2">

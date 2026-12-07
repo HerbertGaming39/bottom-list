@@ -74,6 +74,9 @@ class User(UserMixin, db.Model):
     totp_secret = db.Column(db.String(255), nullable=True)
     totp_last_counter = db.Column(db.Integer, nullable=True)
     password_changed_at = db.Column(db.DateTime, nullable=True)
+    private_profile = db.Column(db.Boolean, default=False)
+    show_discord_tag = db.Column(db.Boolean, default=True)
+    reduce_motion = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=utcnow)
 
     @property
@@ -93,6 +96,21 @@ class User(UserMixin, db.Model):
         if self.avatar_filename:
             return url_for('static', filename='profile_media/' + self.avatar_filename)
         return None
+
+class LoginThrottle(db.Model):
+    """Per-account authentication failure counter shared by every worker.
+
+    The TOTP lockout used to live in a process-local dict, so each Waitress
+    worker allowed its own full budget of guesses. SQLite is the one store all
+    workers already share, and the row survives a restart. Epoch seconds keep
+    comparisons numeric instead of depending on datetime string formats.
+    """
+    __tablename__ = 'login_throttle'
+    key = db.Column(db.String(120), primary_key=True)
+    failures = db.Column(db.Integer, nullable=False, default=0)
+    window_started_at = db.Column(db.Integer, nullable=False, default=0)
+    locked_until = db.Column(db.Integer, nullable=False, default=0)
+
 
 class NewsPost(db.Model):
     id = db.Column(db.Integer, primary_key=True)
