@@ -3,6 +3,7 @@ import io
 import os
 import stat
 import time
+from datetime import datetime, timedelta
 
 from conftest import grant_rank_permissions, login_as, make_user
 
@@ -396,3 +397,131 @@ def test_private_profile_hides_leaderboard_details(client):
     admin = make_user('admin', admin=True)
     login_as(client, admin)
     assert client.get(f'/leaderboard/user/{alice.id}/details').status_code == 200
+
+
+# ── Private uploads must not bypass auth through /static ──────────────────────
+
+def test_private_upload_static_paths_require_authorization(client):
+    import os
+    from app import app as flask_app
+
+    owner = make_user('upload_owner')
+    other = make_user('upload_other')
+    mod = make_user('upload_mod', mod=True)
+    level = Level(name='Upload test level', creator='creator', list_type='main',
+                  position=1, video_url='https://www.youtube.com/watch?v=ok')
+    db.session.add(level)
+    db.session.commit()
+
+    vc_name = '_test_private_vc_proof.png'
+    pending_proof = '_test_pending_record_proof.png'
+    approved_proof = '_test_approved_record_proof.png'
+    pending_song = '_test_pending_song.mp3'
+    written = []
+    try:
+        for folder, name in (
+            ('vc_proofs', vc_name),
+            ('record_proofs', pending_proof),
+            ('record_proofs', approved_proof),
+            ('pending_songs', pending_song),
+        ):
+            path = os.path.join(flask_app.static_folder, folder, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'wb') as fh:
+                fh.write(b'test')
+            written.append(path)
+
+        pending = Record(user_id=owner.id, level_id=level.id, status='pending',
+                         proof_image_filename=pending_proof,
+                         vc_proof_filename=vc_name)
+        approved = Record(user_id=other.id, level_id=level.id, status='approved',
+                          proof_image_filename=approved_proof)
+        db.session.add_all([pending, approved])
+        db.session.commit()
+
+        # VC proof images are verification evidence for staff, never public.
+        assert client.get(f'/static/vc_proofs/{vc_name}').status_code == 403
+        login_as(client, owner)
+        assert client.get(f'/static/vc_proofs/{vc_name}').status_code == 200
+        login_as(client, other)
+        assert client.get(f'/static/vc_proofs/{vc_name}').status_code == 403
+        login_as(client, mod)
+        assert client.get(f'/static/vc_proofs/{vc_name}').status_code == 200
+
+        # Pending record proofs are owner/staff only; approved proofs stay public.
+        assert client.get(f'/static/record_proofs/{pending_proof}').status_code == 200
+        assert client.get(f'/static/record_proofs/{approved_proof}').status_code == 200
+        login_as(client, other)
+        assert client.get(f'/static/record_proofs/{pending_proof}').status_code == 403
+        login_as(client, owner)
+        assert client.get(f'/static/record_proofs/{pending_proof}').status_code == 200
+
+        # Unreviewed songs are staff-only previews.
+        assert client.get(f'/static/pending_songs/{pending_song}').status_code == 403
+        login_as(client, mod)
+        assert client.get(f'/static/pending_songs/{pending_song}').status_code == 200
+
+        # Dot-segment tricks must not select a protected folder.
+        login_as(client, other)
+        assert client.get('/static/vc_proofs/..%2frecord_proofs/' + approved_proof).status_code == 404
+
+        # A disabled owner still cannot use an old session on private uploads.
+        owner.is_disabled = True
+        db.session.commit()
+        login_as(client, owner)
+        assert client.get(f'/static/vc_proofs/{vc_name}').status_code == 403
+    finally:
+        for path in written:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+# ── Admin ban and delegated user-edit safeguards ──────────────────────────────
+
+def test_admin_disable_clears_stale_deletion_schedule(client):
+    admin = make_user('ban_admin', admin=True)
+    target = make_user('ban_target')
+    target.scheduled_deletion_at = datetime.utcnow() + timedelta(days=7)
+    target.is_disabled = False
+    db.session.commit()
+
+    login_as(client, admin)
+    resp = _post(client, f'/admin/toggle_disabled/{target.id}', reason='abuse')
+    assert resp.status_code == 302
+    db.session.expire_all()
+    target = db.session.get(User, target.id)
+    assert target.is_disabled is True
+    assert target.scheduled_deletion_at is None
+
+
+def test_admin_editor_disable_clears_stale_deletion_schedule(client):
+    admin = make_user('edit_admin', admin=True)
+    target = make_user('edit_target')
+    target.scheduled_deletion_at = datetime.utcnow() + timedelta(days=7)
+    target.is_disabled = True
+    db.session.commit()
+
+    login_as(client, admin)
+    resp = _post(client, f'/admin/users/{target.id}/edit',
+                 username=target.username, is_disabled='1', disable_reason='abuse')
+    assert resp.status_code == 302
+    db.session.expire_all()
+    target = db.session.get(User, target.id)
+    assert target.is_disabled is True
+    assert target.scheduled_deletion_at is None
+
+
+def test_manage_users_holder_cannot_change_own_currency(client):
+    member = make_user('self_manager')
+    grant_rank_permissions('member', ['access_admin', 'manage_users'])
+    login_as(client, member)
+
+    resp = _post(client, f'/admin/users/{member.id}/edit',
+                 username=member.username, points='999', bcoins='999')
+    assert resp.status_code == 302
+    db.session.expire_all()
+    member = db.session.get(User, member.id)
+    assert float(member.points or 0) == 0.0
+    assert int(member.bcoins or 0) == 0

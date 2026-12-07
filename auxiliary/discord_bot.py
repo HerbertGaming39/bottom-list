@@ -44,6 +44,33 @@ def is_mod_or_admin():
     return commands.check(predicate)
 
 
+def _discord_actor(ctx):
+    return User.query.filter_by(discord_id=str(ctx.author.id)).first()
+
+
+def _can_view_private(ctx, target):
+    """Private profiles stay private here too, unless self or site staff."""
+    if not bool(getattr(target, 'private_profile', False)):
+        return True
+    actor = _discord_actor(ctx)
+    if not actor:
+        return False
+    if int(actor.id) == int(target.id):
+        return True
+    return bool(has_perm(actor, 'access_admin'))
+
+
+def has_site_perm(perm):
+    """Require the configured site permission instead of only a rank name."""
+    async def predicate(ctx):
+        actor = _discord_actor(ctx)
+        if actor and has_perm(actor, perm):
+            return True
+        await ctx.send('\u274c You do not have permission to use this command.')
+        return False
+    return commands.check(predicate)
+
+
 # ============ CONFIG ============
 
 PREFIX = '!'  # Fixed prefix, read from env if needed
@@ -230,9 +257,17 @@ async def user(ctx, *, username: str):
         await ctx.send(f'\u274c User "{username}" not found.')
         return
     
+    if not _can_view_private(ctx, user):
+        await ctx.send('That profile is private.')
+        return
+    actor = _discord_actor(ctx)
+    privileged = bool(actor and (int(actor.id) == int(user.id) or has_perm(actor, 'access_admin')))
     approved = Record.query.filter(Record.user_id == user.id, Record.status == 'approved').count()
-    total = Record.query.filter(Record.user_id == user.id).count()
-    subs = LevelSubmission.query.filter(LevelSubmission.user_id == user.id).count()
+    total = Record.query.filter(Record.user_id == user.id).count() if privileged else approved
+    subs_q = LevelSubmission.query.filter(LevelSubmission.user_id == user.id)
+    if not privileged:
+        subs_q = subs_q.filter(LevelSubmission.status == 'approved')
+    subs = subs_q.count()
     pts = getattr(user, 'points', 0.0) or 0.0
     
     embed = discord.Embed(
@@ -240,7 +275,8 @@ async def user(ctx, *, username: str):
         color=0x9b59b6,
         description=f'Points: **{pts:.1f}**'
     )
-    embed.add_field(name='Records', value=f'{approved}/{total} approved', inline=True)
+    records_value = f'{approved}/{total} approved' if privileged else f'{approved} approved'
+    embed.add_field(name='Records', value=records_value, inline=True)
     embed.add_field(name='Submissions', value=str(subs), inline=True)
     
     await ctx.send(embed=embed)
@@ -297,11 +333,16 @@ async def top(ctx, list_type: str = 'main', n: int = 10):
 async def recent(ctx, *, username: str = ''):
     """Show recent approved records"""
     u = (username or '').strip()
+    actor = _discord_actor(ctx)
+    privileged = bool(actor and has_perm(actor, 'access_admin'))
     
     if u:
         user = User.query.filter(db.func.lower(User.username) == u.lower()).first()
         if not user:
             await ctx.send(f'\u274c User "{username}" not found.')
+            return
+        if not _can_view_private(ctx, user):
+            await ctx.send('That profile is private.')
             return
         uid = user.id
         title = f'Recent for {user.username}'
@@ -319,6 +360,11 @@ async def recent(ctx, *, username: str = ''):
     )
     if uid:
         q = q.filter(Record.user_id == uid)
+    elif not privileged:
+        visible = db.or_(User.private_profile.is_(None), User.private_profile.is_(False))
+        if actor:
+            visible = db.or_(visible, Record.user_id == actor.id)
+        q = q.filter(visible)
     
     rows = q.all()
     lines = []
@@ -802,12 +848,19 @@ async def profile(ctx, *, username: str = ''):
         await ctx.send(f'\u274c User "{username or ctx.author.name}" not found. Link your Discord account on the site first.')
         return
 
+    if not _can_view_private(ctx, user):
+        await ctx.send('That profile is private.')
+        return
+    actor = _discord_actor(ctx)
+    privileged = bool(actor and (int(actor.id) == int(user.id) or has_perm(actor, 'access_admin')))
     approved = Record.query.filter(Record.user_id == user.id, Record.status == 'approved').count()
     pts = getattr(user, 'points', 0.0) or 0.0
-    bcoins = getattr(user, 'bcoins', 0) or 0
     rank = getattr(user, 'rank', 'member')
     clan = user.clan
-    subs = LevelSubmission.query.filter(LevelSubmission.user_id == user.id).count()
+    subs_q = LevelSubmission.query.filter(LevelSubmission.user_id == user.id)
+    if not privileged:
+        subs_q = subs_q.filter(LevelSubmission.status == 'approved')
+    subs = subs_q.count()
 
     embed = discord.Embed(
         title=user.username,
@@ -815,7 +868,8 @@ async def profile(ctx, *, username: str = ''):
         description=f'Rank: **{rank}**'
     )
     embed.add_field(name='\u2b50 Points', value=f'{pts:.1f}', inline=True)
-    embed.add_field(name='\U0001f4b0 BCoins', value=str(bcoins), inline=True)
+    if privileged:
+        embed.add_field(name='\U0001f4b0 BCoins', value=str(getattr(user, 'bcoins', 0) or 0), inline=True)
     embed.add_field(name='\U0001f3c5 Records', value=str(approved), inline=True)
     embed.add_field(name='\U0001f4e6 Submissions', value=str(subs), inline=True)
     if clan:
@@ -909,7 +963,7 @@ async def shop(ctx):
 # ── Moderation commands ───────────────────────────────────────────────────────
 
 @bot.command()
-@is_mod_or_admin()
+@has_site_perm('moderate_submissions')
 async def pending(ctx):
     """Show pending song submissions (mod only)"""
     subs = (
@@ -937,7 +991,7 @@ async def pending(ctx):
 
 
 @bot.command(usage='<submission_id>')
-@is_mod_or_admin()
+@has_site_perm('moderate_submissions')
 async def approve(ctx, sub_id: str):
     """Approve a song submission (mod only)"""
     try:
@@ -988,7 +1042,7 @@ async def approve(ctx, sub_id: str):
 
 
 @bot.command(usage='<submission_id> [reason]')
-@is_mod_or_admin()
+@has_site_perm('moderate_submissions')
 async def reject(ctx, sub_id: str, *, reason: str = ''):
     """Reject a song submission (mod only)"""
     try:

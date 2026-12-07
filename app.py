@@ -573,6 +573,70 @@ def _process_scheduled_deletions():
             pass
 
 
+def _private_upload_account_ok() -> bool:
+    """Private uploads still require a current, enabled account session."""
+    if not getattr(current_user, 'is_authenticated', False):
+        return False
+    if bool(getattr(current_user, 'is_disabled', False)):
+        return False
+    changed = getattr(current_user, 'password_changed_at', None)
+    issued = session.get('login_ts')
+    if changed and issued:
+        try:
+            from datetime import timezone as _tz
+            changed_ts = changed.replace(tzinfo=_tz.utc).timestamp() if getattr(changed, 'tzinfo', None) is None else changed.timestamp()
+            if float(issued) < changed_ts:
+                return False
+        except (TypeError, ValueError, AttributeError):
+            return False
+    return True
+
+
+@app.before_request
+def _protect_private_uploads():
+    """Do not let the default /static route bypass upload authorization."""
+    prefix = '/static/'
+    if not request.path.startswith(prefix):
+        return
+    rel = request.path[len(prefix):]
+    parts = [part for part in rel.split('/') if part not in ('', '.')]
+    if '..' in parts:
+        abort(404)
+    if len(parts) != 2:
+        return
+    folder, filename = parts
+    if folder not in ('pending_songs', 'vc_proofs', 'record_proofs'):
+        return
+    if not filename or filename in ('.', '..') or '/' in filename or chr(92) in filename or chr(0) in filename:
+        abort(404)
+
+    if folder == 'pending_songs':
+        if not _private_upload_account_ok() or not has_perm(current_user, 'moderate_submissions'):
+            abort(403)
+        return
+
+    from models import Record
+    record = Record.query.filter(db.or_(
+        Record.proof_image_filename == filename,
+        Record.vc_proof_filename == filename,
+    )).first()
+    if not record:
+        abort(404)
+    if folder == 'vc_proofs' and record.vc_proof_filename != filename:
+        abort(404)
+    if folder == 'record_proofs' and record.proof_image_filename != filename:
+        abort(404)
+
+    owner_id = int(getattr(record, 'user_id', 0) or 0)
+    viewer_id = int(getattr(current_user, 'id', 0) or 0) if getattr(current_user, 'is_authenticated', False) else 0
+    is_owner = bool(viewer_id and owner_id and viewer_id == owner_id)
+    if folder == 'record_proofs' and str(getattr(record, 'status', '') or '').lower() == 'approved':
+        return
+    if _private_upload_account_ok() and (is_owner or has_perm(current_user, 'moderate_records')):
+        return
+    abort(403)
+
+
 @app.before_request
 def _enforce_account_state_and_guidelines():
     if request.endpoint in ('static',):

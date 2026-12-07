@@ -1163,6 +1163,21 @@ def admin_user_edit(user_id):
                 user.is_admin = (new_rank == 'admin')
                 user.is_mod = (new_rank in ('mod', 'elder_moderator'))
 
+        def _value_changed(raw, current, cast):
+            if raw == '':
+                return False
+            try:
+                return cast(raw) != cast(current or 0)
+            except (TypeError, ValueError):
+                return True
+
+        if user.id == current_user.id and (
+            _value_changed(new_points, user.points, float)
+            or _value_changed(new_bcoins, user.bcoins, int)
+        ):
+            flash('You cannot change your own points or BCoins.', 'danger')
+            return redirect(url_for('admin.admin_user_edit', user_id=user.id))
+
         if new_points:
             try:
                 old_points = float(user.points or 0)
@@ -1188,6 +1203,11 @@ def admin_user_edit(user_id):
         user.discord_tag = new_discord_tag or None
         user.bio = new_bio or None
         user.youtube_link = new_youtube or None
+        # An admin ban must not leave a future self-deletion grace period in
+        # place: the banned user could otherwise log in and cancel the ban by
+        # cancelling that stale deletion request.
+        if new_disabled:
+            user.scheduled_deletion_at = None
         user.is_disabled = new_disabled
         # Capture/update the disable reason from the editor form
         _edit_reason = (request.form.get('disable_reason') or '').strip()[:300]
@@ -1260,6 +1280,10 @@ def toggle_disabled(user_id):
         return redirect(url_for('admin.admin_dashboard'))
     reason = (request.form.get('reason') or '').strip()[:300]
     disabling = not bool(getattr(user, 'is_disabled', False))
+    if disabling:
+        # Clear a pending self-deletion grace period; otherwise the ban can be
+        # cancelled from inside that grace flow.
+        user.scheduled_deletion_at = None
     user.is_disabled = disabling
     user.disable_reason = reason if disabling else None
     db.session.commit()
