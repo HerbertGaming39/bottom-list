@@ -20,6 +20,7 @@ from auxiliary.settings_helpers import (has_perm, get_user_rank, rank_label, yea
 from auxiliary.discord_webhooks import add_site_log, send_discord_message
 from utils.security import (verify_captcha, get_captcha_provider, get_captcha_site_key,
                              trim_pw, save_uploaded_file,
+                             captcha_answer_hash, captcha_answer_matches,
                              _ALLOWED_IMAGE_EXTS, _ALLOWED_AUDIO_EXTS)
 from auxiliary.points import (sum_approved_points_for_user, sum_approved_points_by_list_for_user,
                     recalc_user_points_for_users)
@@ -204,7 +205,7 @@ def edit_profile():
                     flash('Upload rate limit exceeded. Please wait a minute.' if err == 'rate_limited' else f'{attr.split("_")[0].title()} must be a valid image file.', 'danger')
                     return redirect(url_for('profile.edit_profile'))
                 old = str(getattr(current_user, attr, '') or '')
-                if old:
+                if old and os.path.basename(old) == old:
                     try:
                         os.remove(os.path.join(current_app.config[config_key], old))
                     except Exception:
@@ -297,7 +298,19 @@ def settings():
             return redirect(url_for('profile.settings'))
 
         if action == '2fa_enable':
-            from utils.security import totp_verify, encrypt_totp_secret
+            from utils.security import totp_verify, encrypt_totp_secret, trim_pw, rate_limited as _rl
+            from config import bcrypt
+            if _rl('2fa_enable', limit=5, window_seconds=300):
+                flash('Too many attempts. Please wait a few minutes.', 'danger')
+                return redirect(url_for('profile.settings'))
+            # Enrolling a factor is a security change: confirm the current
+            # password so a borrowed session cannot silently attach an attacker's
+            # authenticator and lock the owner out.
+            if current_user.password:
+                pw = trim_pw(request.form.get('current_password', ''))
+                if not bcrypt.check_password_hash(current_user.password, pw):
+                    flash('Current password is incorrect.', 'danger')
+                    return redirect(url_for('profile.settings'))
             secret = session.get('pending_totp_secret') or ''
             code = (request.form.get('totp_code') or '').strip()
             if not secret:
@@ -318,12 +331,20 @@ def settings():
             return redirect(url_for('profile.settings'))
 
         if action == '2fa_disable':
-            from utils.security import totp_verify, trim_pw
+            from utils.security import totp_verify, trim_pw, rate_limited as _rl
             from config import bcrypt
+            if _rl('2fa_disable', limit=5, window_seconds=300):
+                flash('Too many attempts. Please wait a few minutes.', 'danger')
+                return redirect(url_for('profile.settings'))
             code = (request.form.get('totp_code') or '').strip()
             pw = trim_pw(request.form.get('current_password', ''))
-            ok_pw = bool(current_user.password) and bcrypt.check_password_hash(current_user.password, pw)
-            if not (ok_pw and current_user.totp_secret and totp_verify(current_user.totp_secret, code)):
+            ok_code = bool(current_user.totp_secret) and totp_verify(current_user.totp_secret, code)
+            ok_pw = (not current_user.password) or (
+                bool(pw) and bcrypt.check_password_hash(current_user.password, pw))
+            # A passwordless (Discord-only) account can still turn 2FA off with
+            # a valid authenticator code; requiring a password made that
+            # impossible and trapped those users.
+            if not (ok_code and ok_pw):
                 flash('Password or 2FA code incorrect.', 'danger')
                 return redirect(url_for('profile.settings'))
             current_user.totp_secret = None
@@ -373,8 +394,8 @@ def submit_record():
                 user_answer = None
             # Single use: pop the expected answer so a solved challenge cannot
             # be replayed for further automated submissions.
-            expected = session.pop('captcha_answer', None)
-            if user_answer is None or expected is None or user_answer != expected:
+            expected = session.pop('captcha_answer_hash', None)
+            if user_answer is None or not captcha_answer_matches(expected, user_answer):
                 flash('Invalid CAPTCHA answer.', 'danger')
                 return redirect(url_for('profile.submit_record'))
 
@@ -402,7 +423,7 @@ def submit_record():
             flash('Please select a level.', 'danger')
             return redirect(url_for('profile.submit_record'))
         lv = db.session.get(Level, level_id)
-        if not lv:
+        if not lv or not bool(getattr(lv, 'is_verified', False)):
             flash('Invalid level selection.', 'danger')
             return redirect(url_for('profile.submit_record'))
         lt = (getattr(lv, 'list_type', '') or 'main').strip().lower()
@@ -461,10 +482,20 @@ def submit_record():
             flash('You have already submitted a record for this level.', 'warning')
             return redirect(url_for('profile.submit_record'))
 
+        # Pay in the same transaction that creates the record, and record that
+        # it was paid. A second commit could crash between the two and leave the
+        # record unpaid (or a retried request paying twice).
+        try:
+            bcoin_amt = max(1, int(float(lv.points_reward or 0) / 2))
+        except Exception:
+            bcoin_amt = 1
         record = Record(user_id=current_user.id, level_id=level_id, video_url=video_url, device=device,
                         comment=comment, beaten_on_vc=beaten_on_vc, vc_proof_filename=vc_proof_filename,
                         proof_image_filename=proof_image_filename, rating_deco=rating_deco,
-                        rating_gameplay=rating_gameplay, rating_difficulty=rating_difficulty, status='approved')
+                        rating_gameplay=rating_gameplay, rating_difficulty=rating_difficulty,
+                        status='approved', bcoins_paid_at=utcnow())
+        current_user.bcoins = (current_user.bcoins or 0) + bcoin_amt
+        current_user.total_bcoins_earned = (current_user.total_bcoins_earned or 0) + bcoin_amt
         db.session.add(record)
         from sqlalchemy.exc import IntegrityError
         try:
@@ -479,17 +510,11 @@ def submit_record():
             recalc_user_points_for_users([current_user.id])
         except Exception:
             pass
-        try:
-            bcoin_amt = max(1, int(float(lv.points_reward or 0) / 2))
-            current_user.bcoins = (current_user.bcoins or 0) + bcoin_amt
-            current_user.total_bcoins_earned = (current_user.total_bcoins_earned or 0) + bcoin_amt
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
         proof = video_url or ''
         if not proof and proof_image_filename:
             try:
-                proof = url_for('static', filename=f'record_proofs/{proof_image_filename}', _external=True)
+                _base = (current_app.config.get('PUBLIC_BASE_URL') or '').rstrip('/')
+                proof = f"{_base}{url_for('static', filename=f'record_proofs/{proof_image_filename}')}"
             except Exception:
                 pass
         send_discord_message(f'Proof auto-accepted for "{lv.name}" by {current_user.username}. Proof: {proof}', event_type='record_approved')
@@ -504,7 +529,7 @@ def submit_record():
     if provider and site_key:
         return render_template('submit_record.html', levels=levels, captcha_provider=provider, captcha_site_key=site_key, record_proof_top_n_by_list=proof_by_list)
     a, b = random.randint(1, 9), random.randint(1, 9)
-    session['captcha_answer'] = a + b
+    session['captcha_answer_hash'] = captcha_answer_hash(a + b)
     return render_template('submit_record.html', levels=levels, captcha_a=a, captcha_b=b, captcha_provider='', captcha_site_key='', record_proof_top_n_by_list=proof_by_list)
 
 
@@ -527,8 +552,8 @@ def submit_level():
                 user_answer = int(request.form.get('captcha_answer', ''))
             except ValueError:
                 user_answer = None
-            expected = session.pop('captcha_answer', None)
-            if user_answer is None or expected is None or user_answer != expected:
+            expected = session.pop('captcha_answer_hash', None)
+            if user_answer is None or not captcha_answer_matches(expected, user_answer):
                 flash('Invalid CAPTCHA answer.', 'danger')
                 return redirect(url_for('profile.submit_level'))
 
@@ -573,6 +598,16 @@ def submit_level():
         song_id_raw = (request.form.get('song_id') or '').strip()
         official_song_id_raw = (request.form.get('official_song_id') or '').strip()
 
+        # Cap pending submissions per account so one user cannot flood the
+        # review queue (and its thumbnails) in a loop.
+        from datetime import timedelta as _td
+        _recent = LevelSubmission.query.filter(
+            LevelSubmission.user_id == current_user.id,
+            LevelSubmission.submitted_at >= utcnow() - _td(hours=24),
+        ).count()
+        if _recent >= 5:
+            flash('You have reached the limit of 5 level submissions per day.', 'danger')
+            return redirect(url_for('profile.submit_level'))
         submission = LevelSubmission(user_id=current_user.id, name=name, creator=creator,
                                      video_url=video_url, gd_level_id=gd_level_id or None,
                                      proposed_position=proposed_position, thumbnail_filename=thumb_unique or None)
@@ -588,7 +623,7 @@ def submit_level():
     if provider and site_key:
         return render_template('submit_level.html', captcha_provider=provider, captcha_site_key=site_key)
     a, b = random.randint(1, 9), random.randint(1, 9)
-    session['captcha_answer'] = a + b
+    session['captcha_answer_hash'] = captcha_answer_hash(a + b)
     return render_template('submit_level.html', captcha_a=a, captcha_b=b, captcha_provider='', captcha_site_key='')
 
 
@@ -689,6 +724,9 @@ def stats():
 
 @profile_bp.route('/user/<int:user_id>/stats')
 def user_stats(user_id):
+    from utils.security import rate_limited
+    if rate_limited('user_stats', limit=40, window_seconds=60):
+        abort(429)
     user = User.query.get_or_404(user_id)
     is_self = getattr(current_user, 'is_authenticated', False) and int(getattr(current_user, 'id', 0)) == int(user.id)
 

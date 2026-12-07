@@ -3,6 +3,7 @@ blueprints/auth.py – Authentication: login, register, logout, guidelines, Disc
 """
 import uuid
 import secrets
+import hmac
 import urllib.parse
 import urllib.request
 import urllib.error
@@ -25,7 +26,7 @@ from auxiliary.discord_webhooks import (
 )
 from utils.security import (
     get_csrf_token, validate_csrf, verify_captcha, trim_pw,
-    get_captcha_provider, get_captcha_site_key, validate_username
+    get_captcha_provider, get_captcha_site_key, validate_username, client_ip
 )
 
 auth_bp = Blueprint('auth', __name__)
@@ -154,10 +155,42 @@ def register():
     return redirect(url_for('auth.discord_login') if discord_oauth_ready() else url_for('auth.login'))
 
 
+def _login_allowed(user) -> bool:
+    """A disabled account may still sign in while its own scheduled deletion
+    grace period is running, so that the owner can cancel it."""
+    if not bool(getattr(user, 'is_disabled', False)):
+        return True
+    sched = getattr(user, 'scheduled_deletion_at', None)
+    try:
+        return bool(sched and sched > datetime.utcnow())
+    except Exception:
+        return False
+
+
+def _set_pending_2fa(user, extra=None):
+    session['pending_2fa_user_id'] = user.id
+    # The pending step must not stay valid forever: a stolen session cookie
+    # would otherwise sit in front of the code prompt indefinitely.
+    import time as _tp
+    session['pending_2fa_at'] = _tp.time()
+    if extra:
+        session['pending_migrate'] = extra
+    else:
+        # Never carry a migration payload over from an abandoned flow.
+        session.pop('pending_migrate', None)
+
+
 @auth_bp.route('/login/2fa', methods=['GET', 'POST'])
 def verify_2fa():
     uid = session.get('pending_2fa_user_id')
     if not uid:
+        return redirect(url_for('auth.login'))
+    import time as _tp
+    started = float(session.get('pending_2fa_at') or 0)
+    if not started or (_tp.time() - started) > 600:
+        session.pop('pending_2fa_user_id', None)
+        session.pop('pending_2fa_at', None)
+        flash('That verification session expired. Please log in again.', 'warning')
         return redirect(url_for('auth.login'))
     user = db.session.get(User, int(uid))
     if not user or not getattr(user, 'totp_secret', None):
@@ -169,7 +202,7 @@ def verify_2fa():
             abort(429)
         code = (request.form.get('totp_code') or '').strip()
         if _totp_ok(user, code):
-            if bool(getattr(user, 'is_disabled', False)):
+            if not _login_allowed(user):
                 flash('Your account has been disabled.', 'danger')
                 return redirect(url_for('auth.login'))
             _complete_pending_migration(user)
@@ -179,6 +212,9 @@ def verify_2fa():
             session['login_ts'] = _t.time()
             session.pop('pending_2fa_user_id', None)
             add_site_log('login', f'{user.username} logged in with Discord + 2FA.', actor_user_id=user.id)
+            if getattr(user, 'scheduled_deletion_at', None):
+                flash('Your account is scheduled for deletion. Use Cancel deletion to keep it.', 'warning')
+                return redirect(url_for('profile.edit_profile'))
             return redirect(url_for('main.home'))
         flash('Invalid authenticator code.', 'danger')
         return redirect(url_for('auth.verify_2fa'))
@@ -300,7 +336,7 @@ def discord_callback():
     code = (request.args.get('code') or '').strip()
     state = (request.args.get('state') or '').strip()
     want_state = (session.get('discord_oauth_state') or '').strip()
-    if not code or not state or state != want_state:
+    if not code or not state or not want_state or not hmac.compare_digest(state, want_state):
         add_site_log('account_link_fail', 'Discord linking failed: state mismatch or missing code.',
                      actor_user_id=(current_user.id if getattr(current_user, 'is_authenticated', False) else None))
         flash('Discord linking failed.', 'danger')
@@ -331,7 +367,7 @@ def discord_callback():
     if mode == 'login':
         u = User.query.filter(User.discord_id == discord_id).first()
         if u:
-            if bool(getattr(u, 'is_disabled', False)):
+            if not _login_allowed(u):
                 flash('Your account has been disabled.', 'danger')
                 return redirect(url_for('auth.login'))
             # Two-factor verification applies to Discord login too. The code is
@@ -340,13 +376,16 @@ def discord_callback():
             if getattr(u, 'totp_secret', None):
                 totp_code = (request.form.get('totp_code') or '').strip()
                 if not _totp_ok(u, totp_code):
-                    session['pending_2fa_user_id'] = u.id  # retry via password form hint
+                    _set_pending_2fa(u)  # retry via password form hint
                     flash('Enter your authenticator code to finish logging in.', 'warning')
                     return redirect(url_for('auth.verify_2fa'))
             session.clear()
             login_user(u)
             import time as _t2
             session['login_ts'] = _t2.time()
+            if getattr(u, 'scheduled_deletion_at', None):
+                flash('Your account is scheduled for deletion. Use Cancel deletion to keep it.', 'warning')
+                return redirect(url_for('profile.edit_profile'))
             add_site_log('login', f'{u.username} logged in with Discord.', actor_user_id=u.id)
             flash('Logged in with Discord.', 'success')
             if needs_guidelines_acceptance(u):
@@ -371,14 +410,13 @@ def discord_callback():
             # must still present a code before the Discord binding (which grants
             # future logins) is written and the session is created.
             if getattr(target, 'totp_secret', None):
-                session['pending_2fa_user_id'] = target.id
-                session['pending_migrate'] = {
+                _set_pending_2fa(target, extra={
                     'token': migrate_token,
                     'discord_id': discord_id,
                     'username': username[:100],
                     'avatar': avatar[:100],
                     'tag': tag[:100],
-                }
+                })
                 flash('Enter your authenticator code to finish linking this account.', 'warning')
                 return redirect(url_for('auth.verify_2fa'))
             clash = User.query.filter(User.discord_id == discord_id, User.id != target.id).first()
@@ -424,6 +462,7 @@ def discord_callback():
             discord_avatar=avatar[:100],
             discord_tag=tag[:100],
             bcoins=50,
+            register_ip=(client_ip() or '')[:100],
         )
         db.session.add(new_user)
         try:
@@ -464,13 +503,13 @@ def discord_callback():
 @login_required
 def discord_unlink():
     if current_user.discord_id:
-        old = current_user.discord_id
-        current_user.discord_id = None
-        current_user.discord_username = None
-        current_user.discord_avatar = None
-        db.session.commit()
-        add_site_log('account_unlink', f'{current_user.username} unlinked Discord {old}.', actor_user_id=current_user.id)
-    flash('Discord unlinked.', 'success')
+        # Password login is retired, so Discord is the only self-service way in.
+        # TOTP is a second factor, not a login method, and a stored password has
+        # no login route: unlinking would lock the account out. Account recovery
+        # is an admin action instead.
+        flash('Discord is your only login method and cannot be unlinked.', 'danger')
+        return redirect(url_for('profile.edit_profile'))
+    flash('No Discord account is linked.', 'info')
     return redirect(url_for('profile.edit_profile'))
 
 

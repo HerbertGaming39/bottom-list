@@ -36,8 +36,11 @@ def shop_list():
 @login_required
 def shop_buy(item_id):
     item = ShopItem.query.get_or_404(item_id)
-    if not item.is_available:
+    if not item.is_available or getattr(item, 'is_expired', False):
         flash('This item is no longer available.', 'danger')
+        return redirect(url_for('shop.shop_list'))
+    if int(item.price or 0) < 0:
+        flash('This item is not correctly priced.', 'danger')
         return redirect(url_for('shop.shop_list'))
     existing = UserPurchase.query.filter_by(user_id=current_user.id, item_id=item.id).first()
     if existing:
@@ -291,6 +294,9 @@ def black_market_buy(listing_id):
         return redirect(url_for('shop.black_market'))
     if listing.seller_id == current_user.id:
         flash('You cannot buy your own listing.', 'danger')
+        return redirect(url_for('shop.black_market'))
+    if listing.item and getattr(listing.item, 'is_expired', False):
+        flash('That item has expired and cannot be sold.', 'danger')
         return redirect(url_for('shop.black_market'))
     existing = UserPurchase.query.filter_by(user_id=current_user.id, item_id=listing.item_id).first()
     if existing:

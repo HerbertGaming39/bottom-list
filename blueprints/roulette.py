@@ -678,6 +678,9 @@ def roulette_room_join():
     user, err = _require_user()
     if err:
         return jsonify({'error': err[0]}), err[1]
+    from utils.security import rate_limited
+    if rate_limited('roulette_join', limit=90, window_seconds=60):
+        return jsonify({'error': 'rate_limited'}), 429
     payload = request.get_json(silent=True) or {}
     code = (payload.get('code') or '').upper().strip()
     if not code:
@@ -707,6 +710,9 @@ def roulette_room_state():
     user, err = _require_user()
     if err:
         return jsonify({'error': err[0]}), err[1]
+    from utils.security import rate_limited
+    if rate_limited('roulette_state', limit=600, window_seconds=60):
+        return jsonify({'error': 'rate_limited'}), 429
     code = (request.args.get('code') or '').upper().strip()
     if not code:
         return jsonify({'error': 'bad_request'}), 400
@@ -717,6 +723,10 @@ def roulette_room_state():
         room = ROULETTE_ROOMS.get(code)
         if not room:
             return jsonify({'error': 'not_found'}), 404
+        if room.get('closed') and not _is_staff():
+            members = {p.get('id') for p in (room.get('players') or [])}
+            if player_id not in members:
+                return jsonify({'error': 'closed'}), 403
         if player_id and _is_kicked(room, player_id, now_ts):
             return jsonify({'error': 'kicked'}), 403
         pid = player_id

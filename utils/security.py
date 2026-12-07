@@ -198,6 +198,38 @@ def validate_csrf() -> bool:
         return False
 
 
+def _captcha_key() -> bytes:
+    try:
+        from flask import current_app
+        return (current_app.config.get('SECRET_KEY') or 'captcha').encode('utf-8')
+    except Exception:
+        return b'captcha'
+
+
+def captcha_answer_hash(answer) -> str:
+    """Store only a keyed digest of the arithmetic answer in the session.
+
+    The Flask session cookie is signed, not encrypted: a plaintext answer was
+    readable (and reusable) by the very client it was meant to challenge.
+    """
+    import hashlib, hmac
+    try:
+        value = str(int(answer))
+    except Exception:
+        value = 'invalid'
+    return hmac.new(_captcha_key(), f'captcha:{value}'.encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def captcha_answer_matches(stored_hash, answer) -> bool:
+    import hmac
+    if not stored_hash:
+        return False
+    try:
+        return hmac.compare_digest(str(stored_hash), captcha_answer_hash(answer))
+    except Exception:
+        return False
+
+
 def enforce_csrf():
     """Call as a before_request hook."""
     if request.method not in _SAFE_METHODS:
@@ -373,6 +405,16 @@ def add_security_headers(resp):
         if request.endpoint == 'static':
             resp.headers['Cache-Control'] = 'public, max-age=86400'
             resp.headers['Vary'] = 'Accept-Encoding'
+        else:
+            # Authenticated pages contain CSRF tokens and account data; never
+            # let a shared cache or the back button serve them to someone else.
+            try:
+                from flask_login import current_user as _cu
+                if getattr(_cu, 'is_authenticated', False):
+                    resp.headers['Cache-Control'] = 'no-store, private'
+                    resp.headers['Pragma'] = 'no-cache'
+            except Exception:
+                pass
     except Exception:
         pass
     return resp

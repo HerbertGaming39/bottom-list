@@ -6,11 +6,12 @@ import os
 import sys
 import asyncio
 import random
+import shutil
 import uuid
 from io import BytesIO
 import aiohttp
 import aiofiles
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 
 # Add the site directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,7 +21,8 @@ from config import create_app, db
 app = create_app()
 app.app_context().push()
 
-from auxiliary.settings_helpers import get_setting
+from auxiliary.settings_helpers import get_setting, get_user_rank
+from werkzeug.utils import secure_filename
 from utils.security import decrypt_token
 from models import User, Level, Record, LevelSubmission, SongSubmission, SparkyImage, GuessGameScore, ShopItem, MarketListing, Clan
 import discord
@@ -33,7 +35,9 @@ def is_mod_or_admin():
     """Check if command author is a mod or admin on the site (by discord_id)."""
     async def predicate(ctx):
         user = User.query.filter_by(discord_id=str(ctx.author.id)).first()
-        if user and (user.is_admin or user.is_mod):
+        # Read the effective rank, not the legacy flags: a rank change updates
+        # ranks in one place and stale flags would keep or grant mod here.
+        if user and get_user_rank(user) in ('mod', 'elder_moderator', 'admin'):
             return True
         await ctx.send('\u274c You need to be a moderator or admin to use this command.')
         return False
@@ -403,8 +407,8 @@ async def listinfo(ctx, list_type: str = 'all'):
     await ctx.send(embed=embed)
 
 
-@bot.command()
-async def random(ctx):
+@bot.command(name='random')
+async def random_level(ctx):
     """Get a random verified level"""
     lv = (
         Level.query
@@ -536,6 +540,15 @@ async def submit(ctx, *, args: str = ''):
             await ctx.send(f'\u274c Level not found: `{lid}`. Use `!search` first.')
             return
         
+        # Per-user quota: the level cap alone lets one account fill the queue.
+        from datetime import timedelta as _td
+        mine = SongSubmission.query.filter(
+            SongSubmission.discord_user_id == str(ctx.author.id),
+            SongSubmission.submitted_at >= datetime.utcnow() - _td(hours=24),
+        ).count()
+        if mine >= 10:
+            await ctx.send('\u26a0\ufe0f You have reached the limit of 10 song submissions per day.')
+            return
         # Check pending count
         pending_count = SongSubmission.query.filter_by(level_id=level.id, status='pending').count()
         if pending_count >= 10:
@@ -556,7 +569,13 @@ async def submit(ctx, *, args: str = ''):
                 errors.append(f'{attachment.filename}: File too large (max 10MB)')
                 continue
             
-            unique = f"{uuid.uuid4().hex}_{attachment.filename}"
+            # Never paste the Discord-supplied filename into a path: a name
+            # like ../../app.py would write outside pending_songs.
+            safe_name = secure_filename(attachment.filename) or 'song.mp3'
+            if not safe_name.lower().endswith(('.mp3', '.ogg')):
+                errors.append(f'{attachment.filename}: unsupported filename')
+                continue
+            unique = f"{uuid.uuid4().hex}_{safe_name}"
             save_path = os.path.join(app.root_path, 'static', 'pending_songs', unique)
             os.makedirs(os.path.dirname(save_path), exist_ok=True)
             
@@ -564,8 +583,20 @@ async def submit(ctx, *, args: str = ''):
                 async with aiohttp.ClientSession() as session:
                     async with session.get(attachment.url) as resp:
                         if resp.status == 200:
+                            written = 0
                             async with aiofiles.open(save_path, 'wb') as f:
-                                await f.write(await resp.read())
+                                async for chunk in resp.content.iter_chunked(64 * 1024):
+                                    written += len(chunk)
+                                    if written > 10 * 1024 * 1024:
+                                        raise ValueError('file too large')
+                                    await f.write(chunk)
+                            if written == 0:
+                                try:
+                                    os.remove(save_path)
+                                except Exception:
+                                    pass
+                                errors.append(f'{attachment.filename}: empty file')
+                                continue
                             
                             sub = SongSubmission(
                                 gd_level_id=level.gd_level_id,
@@ -584,6 +615,10 @@ async def submit(ctx, *, args: str = ''):
                         else:
                             errors.append(f'{attachment.filename}: Download failed (HTTP {resp.status})')
             except Exception as e:
+                try:
+                    os.remove(save_path)
+                except Exception:
+                    pass
                 errors.append(f'{attachment.filename}: {str(e)[:50]}')
         
         if saved_files:
@@ -801,7 +836,9 @@ async def daily(ctx):
         await ctx.send('\u274c Link your Discord account on the site first!')
         return
 
-    now = datetime.now(timezone.utc)
+    # The column is naive UTC; mixing an aware now made this raise for anyone
+    # who had claimed before. Use one clock and claim atomically.
+    now = datetime.utcnow()
     last = user.last_wheel_spin_at
     if last and (now - last).total_seconds() < 86400:
         remaining = 86400 - (now - last).total_seconds()
@@ -811,10 +848,20 @@ async def daily(ctx):
         return
 
     reward = random.randint(5, 25)
-    user.bcoins = (user.bcoins or 0) + reward
-    user.total_bcoins_earned = (user.total_bcoins_earned or 0) + reward
-    user.last_wheel_spin_at = now
+    from sqlalchemy import text as _sql_text
+    claimed = db.session.execute(
+        _sql_text("UPDATE user SET bcoins = COALESCE(bcoins, 0) + :r, "
+                  "total_bcoins_earned = COALESCE(total_bcoins_earned, 0) + :r, "
+                  "last_wheel_spin_at = :now "
+                  "WHERE id = :uid AND (last_wheel_spin_at IS NULL OR last_wheel_spin_at <= :cutoff)"),
+        {'r': reward, 'now': now, 'uid': user.id, 'cutoff': now - timedelta(days=1)},
+    )
+    if claimed.rowcount != 1:
+        db.session.rollback()
+        await ctx.send('\u23f0 You already claimed today!')
+        return
     db.session.commit()
+    db.session.refresh(user)
 
     embed = discord.Embed(
         title='\U0001f381 Daily Reward!',
@@ -907,6 +954,28 @@ async def approve(ctx, sub_id: str):
         await ctx.send(f'\u26a0\ufe0f This submission is already **{sub.status}**.')
         return
 
+    # Approval must publish the audio, not just flip a database flag: the
+    # player and the public /songs route read static/songs.
+    safe_name = secure_filename(sub.song_filename or '')
+    if not safe_name or safe_name != sub.song_filename:
+        await ctx.send('\u274c Stored filename is invalid; approve it from the site instead.')
+        return
+    src_path = os.path.realpath(os.path.join(app.root_path, 'static', 'pending_songs', safe_name))
+    dst_path = os.path.realpath(os.path.join(app.root_path, 'static', 'songs', safe_name))
+    pending_base = os.path.realpath(os.path.join(app.root_path, 'static', 'pending_songs'))
+    songs_base = os.path.realpath(os.path.join(app.root_path, 'static', 'songs'))
+    if not (src_path.startswith(pending_base + os.sep) and dst_path.startswith(songs_base + os.sep)):
+        await ctx.send('\u274c Stored filename is invalid; approve it from the site instead.')
+        return
+    if not os.path.isfile(src_path):
+        await ctx.send('\u274c The pending audio file is missing; approve it from the site instead.')
+        return
+    try:
+        os.makedirs(songs_base, exist_ok=True)
+        shutil.move(src_path, dst_path)
+    except Exception as e:
+        await ctx.send(f'\u274c Could not move the song file: {str(e)[:100]}')
+        return
     sub.status = 'approved'
     sub.reviewed_at = datetime.now(timezone.utc)
     db.session.commit()
@@ -936,6 +1005,12 @@ async def reject(ctx, sub_id: str, *, reason: str = ''):
         await ctx.send(f'\u26a0\ufe0f This submission is already **{sub.status}**.')
         return
 
+    safe_name = secure_filename(sub.song_filename or '')
+    if safe_name and safe_name == sub.song_filename:
+        try:
+            os.remove(os.path.join(app.root_path, 'static', 'pending_songs', safe_name))
+        except Exception:
+            pass
     sub.status = 'rejected'
     sub.reviewed_at = datetime.now(timezone.utc)
     if reason:
@@ -966,6 +1041,14 @@ async def setpos(ctx, level_id: str, position: int):
         await ctx.send('\u274c Level not found.')
         return
 
+    if position < 1 or position > 100000:
+        await ctx.send('\u26a0\ufe0f Position must be between 1 and 100000.')
+        return
+    clash = Level.query.filter(Level.list_type == lv.list_type, Level.position == position,
+                               Level.id != lv.id).first()
+    if clash:
+        await ctx.send(f'\u26a0\ufe0f Position #{position} is already used by **{clash.name}** on that list.')
+        return
     lv.position = position
     db.session.commit()
     await ctx.send(f'\u2705 **{lv.name}** moved to position **#{position}**.')
@@ -1035,6 +1118,7 @@ async def _finish_giveaway(ga):
 
 
 @bot.command(usage='<minutes> <prize>')
+@is_mod_or_admin()
 async def giveaway(ctx, minutes: int = 0, *, prize: str = ''):
     """Start a giveaway. Usage: !giveaway <minutes> <prize>"""
     if minutes < 1 or minutes > 1440:
@@ -1091,12 +1175,13 @@ async def giveaway(ctx, minutes: int = 0, *, prize: str = ''):
 # ── Misc ──────────────────────────────────────────────────────────────────────
 
 @bot.command(usage='<text>')
+@is_mod_or_admin()
 async def echo(ctx, *, text: str = ''):
-    """Make the bot repeat your message"""
+    """Make the bot repeat your message (staff only)"""
     if not text:
         await ctx.send('\u26a0\ufe0f Usage: `!echo <text>`')
         return
-    await ctx.send(text[:1500])
+    await ctx.send(text[:1500], allowed_mentions=discord.AllowedMentions.none())
 
 
 @bot.command()

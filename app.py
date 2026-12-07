@@ -53,7 +53,9 @@ def _inject_csp_nonce():
 _log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logs')
 os.makedirs(_log_dir, exist_ok=True)
 
-_file_handler = logging.FileHandler(os.path.join(_log_dir, 'app.log'), encoding='utf-8')
+from logging.handlers import RotatingFileHandler
+_file_handler = RotatingFileHandler(os.path.join(_log_dir, 'app.log'), maxBytes=5 * 1024 * 1024,
+                                    backupCount=5, encoding='utf-8')
 _file_handler.setLevel(logging.WARNING)
 _file_handler.setFormatter(logging.Formatter(
     '%(asctime)s %(levelname)s %(name)s: %(message)s', datefmt='%Y-%m-%d %H:%M:%S'
@@ -71,7 +73,12 @@ def _notify_discord_error(title: str, body: str):
     Local filesystem paths are scrubbed before leaving the server."""
     try:
         import re as _re
+        # Tracebacks on Linux reveal the container layout and mounted paths just
+        # as Windows paths did; scrub both, plus anything that looks like a
+        # source/database/key file path.
         body = _re.sub(r'[A-Za-z]:\\\\[^`"\\s]+', '[path]', body)
+        body = _re.sub(r'(?:/[A-Za-z0-9_.-]+){2,}/?(?=[\s`"\'():]|$)', '[path]', body)
+        body = _re.sub(r'/app/[^`"\s]+', '[path]', body)
         from auxiliary.discord_webhooks import send_discord_log_message
         send_discord_log_message(f'[{title}] {body}'[:1900])
     except Exception:
@@ -373,7 +380,7 @@ def _process_scheduled_deletions():
     if now - _last_deletion_check_ts < 300:
         return
     _last_deletion_check_ts = now
-    from models import User
+    from models import User, delete_user_and_dependents
     from datetime import datetime as _dt
     now_dt = _dt.utcnow()
     try:
@@ -384,8 +391,7 @@ def _process_scheduled_deletions():
         for u in overdue:
             uname = str(getattr(u, 'username', '') or '')
             try:
-                db.session.delete(u)
-                db.session.commit()
+                delete_user_and_dependents(u)
                 add_site_log('account_delete', f'Scheduled deletion processed for {uname}.', actor_user_id=None)
             except Exception:
                 try:

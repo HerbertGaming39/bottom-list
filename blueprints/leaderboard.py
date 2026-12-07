@@ -134,6 +134,10 @@ def _list_order():
 
 @leaderboard_bp.route('/leaderboard/user/<int:user_id>/details')
 def leaderboard_user_details(user_id):
+    from utils.security import rate_limited
+    from flask import abort
+    if rate_limited('lb_details', limit=60, window_seconds=60):
+        abort(429)
     list_type = (request.args.get('list') or 'main').strip().lower()
     if list_type not in ('main', 'challenge', 'platformer', 'all'):
         list_type = 'main'

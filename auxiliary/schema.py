@@ -239,6 +239,8 @@ def ensure_schema():
     for stmt in (
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_record_user_level ON record(user_id, level_id)",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_purchase_user_item ON user_purchase(user_id, item_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_discord_id ON user(discord_id) "
+        "WHERE discord_id IS NOT NULL AND discord_id != ''",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_market_listing_active "
         "ON market_listing(seller_id, item_id) WHERE is_sold = 0",
     ):

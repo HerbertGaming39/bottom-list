@@ -130,7 +130,10 @@ def home():
     if query:
         q = query.strip()
         from sqlalchemy import case
-        base = Level.query.filter(Level.name.ilike(f'%{q}%') | Level.creator.ilike(f'%{q}%')).all()
+        # A bare wildcard search can match the whole table; cap it so one query
+        # cannot force an unbounded render.
+        base = (Level.query.filter(Level.name.ilike(f'%{q}%') | Level.creator.ilike(f'%{q}%'))
+                .order_by(Level.position.asc(), Level.name.asc()).limit(200).all())
         if selected_cats:
             base = [lv for lv in base if has_all_categories(lv, selected_cats)]
         users = (User.query
@@ -354,6 +357,9 @@ def view_page(slug):
     from models import Page
     page = Page.query.filter(Page.slug == slug.strip()).first()
     if not page:
+        abort(404)
+    # Draft pages are for staff preview only; the public URL must not leak them.
+    if not bool(getattr(page, 'is_published', True)) and get_user_rank(current_user) not in ('mod', 'elder_moderator', 'admin'):
         abort(404)
     if bool(getattr(page, 'is_html', False)):
         return Response(page.body or '', mimetype='text/html')
@@ -646,8 +652,10 @@ def security_txt():
 @main_bp.route('/sitemap.xml')
 def sitemap_xml():
     from models import Level
-    from flask import url_for
-    base = request.host_url.rstrip('/')
+    from flask import url_for, current_app
+    # Do not build canonical URLs from the Host header (cache poisoning,
+    # poisoned search-engine indexing).
+    base = (current_app.config.get('PUBLIC_BASE_URL') or 'https://bottomlist.win').rstrip('/')
     urls = [
         f'{base}/',
         f'{base}/leaderboard',
@@ -692,7 +700,12 @@ def serve_song(filename):
 
 
 @main_bp.route('/pending-songs/<filename>')
+@login_required
 def serve_pending_song(filename):
+    # Unreviewed uploads are not public content. Only moderators who can act on
+    # the submission may preview it.
+    if not has_perm(current_user, 'moderate_submissions'):
+        abort(403)
     from flask import current_app
     from werkzeug.utils import secure_filename
     from werkzeug.exceptions import NotFound

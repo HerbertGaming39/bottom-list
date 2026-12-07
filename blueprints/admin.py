@@ -50,6 +50,88 @@ def _require_perm(perm: str):
         abort(403)
 
 
+# ── Database-editor guardrails ────────────────────────────────────────────────
+# The DB editor is a delegated permission, so it must not become a way to
+# escalate to administrator or to read/write credentials. These columns are
+# never writable through it, whichever tab (edit/insert/import) is used.
+_DB_PROTECTED_COLS = {
+    'id', 'password', 'totp_secret', 'totp_last_counter', 'api_token',
+    'discord_id', 'is_admin', 'is_mod', 'is_disabled', 'rank',
+    'password_changed_at', 'scheduled_deletion_at', 'bcoins', 'points',
+}
+# Raw-HTML pages are an XSS sink: only admins may create or edit them, so the
+# DB editor cannot touch their body or the flag that makes it executable.
+_DB_PROTECTED_COLS_BY_TABLE = {
+    'page': {'body', 'is_html', 'slug'},
+    # Approval state drives points and payouts. It must go through the review
+    # routes, which enforce self-approval and pay-once rules.
+    'record': {'status', 'bcoins_paid_at'},
+    'level_submission': {'status'},
+    'song_submission': {'status'},
+}
+# Settings hold rank permissions, OAuth secrets, webhook URLs and captcha keys.
+# Editing one row is equivalent to holding every permission.
+_DB_LOCKED_TABLES = {'setting', 'login_link'}
+# Values never rendered in the browser or included in a table export.
+_DB_SECRET_COLS = {'password', 'totp_secret', 'api_token', 'value', 'token'}
+_DB_EXPORT_BLOCKED_TABLES = {'setting'}
+
+
+def _db_table_name(model) -> str:
+    return str(getattr(model, '__tablename__', '') or '').lower()
+
+
+def _db_protected_for(model) -> set:
+    out = set(_DB_PROTECTED_COLS)
+    out |= _DB_PROTECTED_COLS_BY_TABLE.get(_db_table_name(model), set())
+    return out
+
+
+def _db_table_locked(model) -> bool:
+    return _db_table_name(model) in _DB_LOCKED_TABLES
+
+
+def _static_file_path(folder: str, filename: str):
+    """Resolve a stored filename inside one static upload folder.
+
+    The filename column is writable by the database editor, so a delete route
+    must not follow it out of the folder (e.g. into config.py or the database).
+    """
+    name = str(filename or '').strip()
+    if not name or os.path.basename(name) != name or '\\' in name:
+        return None
+    base = os.path.realpath(os.path.join(current_app.root_path, 'static', folder))
+    path = os.path.realpath(os.path.join(base, name))
+    if path != base and path.startswith(base + os.sep):
+        return path
+    return None
+
+
+def _remove_static_file(folder: str, filename: str) -> bool:
+    path = _static_file_path(folder, filename)
+    if not path:
+        return False
+    try:
+        if os.path.isfile(path):
+            os.remove(path)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _db_redact_rows(model, rows_data):
+    """Hide credential columns from the browse table. The value still exists in
+    the database; it must not be rendered into an admin page or copied out."""
+    hide = {c for c in _DB_SECRET_COLS if c in (rows_data[0] if rows_data else {})}
+    if _db_table_name(model) == 'setting':
+        hide.add('value')
+    if not hide:
+        return rows_data
+    return [{k: ('[redacted]' if k in hide and v not in (None, '') else v) for k, v in row.items()}
+            for row in rows_data]
+
+
 def _parse_dt_local(raw: str):
     s = (raw or '').strip()
     if not s:
@@ -604,7 +686,8 @@ def approve_record(record_id):
         proof = record.video_url or ''
         if not proof and getattr(record, 'proof_image_filename', ''):
             try:
-                proof = url_for('static', filename=f'record_proofs/{record.proof_image_filename}', _external=True)
+                _base = (current_app.config.get('PUBLIC_BASE_URL') or '').rstrip('/')
+                proof = f"{_base}{url_for('static', filename=f'record_proofs/{record.proof_image_filename}')}"
             except Exception:
                 pass
         send_discord_message(f'Proof approved by {current_user.username} for "{level.name if level else "level"}". Proof: {proof}', event_type='record_approved')
@@ -622,6 +705,12 @@ def reject_record(record_id):
     record = Record.query.get_or_404(record_id)
     record.status = 'rejected'
     db.session.commit()
+    # A rejected record must stop paying its points immediately; the leaderboard
+    # uses approved records live, but user.points is a stored total.
+    try:
+        recalc_user_points_for_users([int(record.user_id)])
+    except Exception:
+        pass
     level = db.session.get(Level, record.level_id)
     add_site_log('admin_action', f'{current_user.username} rejected record for {record.user.username} on "{level.name if level else "level"}".', actor_user_id=current_user.id)
     flash('Record rejected', 'success')
@@ -689,8 +778,16 @@ def admin_edit_record(record_id):
     record = Record.query.get_or_404(record_id)
     if request.method == 'POST':
         old_status = record.status
+        new_status = (request.form.get('status') or 'pending').strip().lower()
+        if new_status not in ('pending', 'approved', 'rejected'):
+            flash('Invalid record status.', 'danger')
+            return redirect(url_for('admin.admin_edit_record', record_id=record.id))
+        # The edit form sits next to the approve buttons and must not become a
+        # way around the separation-of-duties check.
+        if new_status == 'approved' and old_status != 'approved' and _refuse_self_approval(record):
+            return redirect(url_for('admin.admin_dashboard'))
         record.device = (request.form.get('device') or 'pc').strip().lower()
-        record.status = (request.form.get('status') or 'pending').strip().lower()
+        record.status = new_status
         record.video_url = (request.form.get('video_url') or '').strip()
         record.comment = (request.form.get('comment') or '').strip()
         record.beaten_on_vc = bool(request.form.get('beaten_on_vc'))
@@ -700,6 +797,8 @@ def admin_edit_record(record_id):
                 recalc_user_points_for_users([int(record.user_id)])
             except Exception:
                 pass
+            if record.status == 'approved':
+                _award_record_bcoins(record, db.session.get(Level, record.level_id))
         add_site_log('admin_action', f'{current_user.username} edited record {record.id} for {record.user.username}.', actor_user_id=current_user.id)
         flash('Record updated.', 'success')
         return redirect(url_for('admin.admin_dashboard'))
@@ -871,6 +970,13 @@ def admin_user_edit(user_id):
     from config import bcrypt
     from utils.security import trim_pw
     user = User.query.get_or_404(user_id)
+    # Rank hierarchy: a delegated manage_users holder may not edit, disable or
+    # delete an account at or above their own level.
+    target_rank = get_user_rank(user)
+    actor_rank = get_user_rank(current_user)
+    if target_rank in ('mod', 'elder_moderator', 'admin') and actor_rank != 'admin':
+        flash('You cannot edit an account at or above your rank.', 'danger')
+        return redirect(url_for('admin.admin_dashboard'))
     if request.method == 'POST':
         new_username = (request.form.get('username') or '').strip()
         new_password = trim_pw(request.form.get('new_password') or '')
@@ -881,8 +987,13 @@ def admin_user_edit(user_id):
         new_discord_tag = (request.form.get('discord_tag') or '').strip()
         new_bio = (request.form.get('bio') or '').strip()
         new_youtube = (request.form.get('youtube_link') or '').strip()
-        new_disabled = request.form.get('is_disabled') == '1'
-        new_donor = request.form.get('is_donor') == '1'
+        # Omitted fields keep their current value instead of silently
+        # re-enabling a disabled account or clearing donor status.
+        new_disabled = (request.form.get('is_disabled') == '1') if 'is_disabled' in request.form else bool(getattr(user, 'is_disabled', False))
+        new_donor = (request.form.get('is_donor') == '1') if 'is_donor' in request.form else bool(getattr(user, 'is_donor', False))
+        if user.id == current_user.id and new_disabled:
+            flash('You cannot disable your own account.', 'danger')
+            return redirect(url_for('admin.admin_user_edit', user_id=user.id))
 
         if new_username:
             existing = User.query.filter(User.username == new_username, User.id != user.id).first()
@@ -900,16 +1011,29 @@ def admin_user_edit(user_id):
                 flash('Only admins can change passwords for staff accounts.', 'danger')
             else:
                 user.password = bcrypt.generate_password_hash(new_password).decode('utf-8')
+                # The session-invalidation check reads this timestamp; without
+                # it a forced reset leaves the compromised session signed in.
+                user.password_changed_at = datetime.utcnow()
                 add_site_log('admin_action', f'{current_user.username} changed password for {user.username}.', actor_user_id=current_user.id)
                 flash('Password updated.', 'success')
 
         valid_ranks = ['member', 'mod', 'admin']
         from auxiliary.settings_helpers import get_user_rank as _gur
         if new_rank in valid_ranks:
-            if new_rank == 'admin' and _gur(current_user) != 'admin':
-                flash('Only admins can grant the admin rank.', 'danger')
+            if new_rank in ('mod', 'admin') and _gur(current_user) != 'admin':
+                flash('Only admins can grant a staff rank.', 'danger')
+            elif user.id == current_user.id and new_rank != (user.rank or 'member'):
+                flash('You cannot change your own rank.', 'danger')
             else:
+                if new_rank != (user.rank or ''):
+                    add_site_log('admin_action',
+                                 f'{current_user.username} set rank {user.rank} -> {new_rank} for {user.username}.',
+                                 actor_user_id=current_user.id)
                 user.rank = new_rank
+                # rank and the legacy boolean flags must not disagree: the
+                # permission helper reads the flags first.
+                user.is_admin = (new_rank == 'admin')
+                user.is_mod = (new_rank in ('mod', 'elder_moderator'))
 
         if new_points:
             try:
@@ -967,11 +1091,10 @@ def gen_login_link(user_id):
     from models import LoginLink
     from datetime import timedelta
     user = User.query.get_or_404(user_id)
-    # A login link is a full impersonation capability. Apply the same rank
-    # hierarchy the other user-management actions enforce: only an admin may
-    # mint one for a staff account.
-    if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
-        flash('Only admins can generate login links for staff accounts.', 'danger')
+    # A login link is full impersonation: it bypasses Discord, passwords and
+    # 2FA, and the target is never told. Only a full administrator may mint one.
+    if get_user_rank(current_user) != 'admin':
+        flash('Only admins can generate login links.', 'danger')
         add_site_log('admin_action',
                      f'{current_user.username} tried to mint a login link for {user.username} and was refused.',
                      actor_user_id=current_user.id)
@@ -989,7 +1112,10 @@ def gen_login_link(user_id):
     db.session.add(link)
     db.session.commit()
     add_site_log('admin_action', f'{current_user.username} generated a 15-minute Discord login link for {user.username}.', actor_user_id=current_user.id)
-    url = url_for('auth.migrate_claim', token=token, _external=True)
+    # Build the absolute URL from the configured public origin, never from the
+    # request Host header (a poisoned host would hand out a token-stealing link).
+    _base = (current_app.config.get('PUBLIC_BASE_URL') or '').rstrip('/')
+    url = f"{_base}{url_for('auth.migrate_claim', token=token)}"
     return render_template('admin_login_link.html', user=user, login_url=url)
 
 
@@ -1000,6 +1126,9 @@ def toggle_disabled(user_id):
     user = User.query.get_or_404(user_id)
     if user.id == current_user.id:
         flash('You cannot disable your own account.', 'warning')
+        return redirect(url_for('admin.admin_dashboard'))
+    if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
+        flash('You cannot disable an account at or above your rank.', 'danger')
         return redirect(url_for('admin.admin_dashboard'))
     reason = (request.form.get('reason') or '').strip()[:300]
     disabling = not bool(getattr(user, 'is_disabled', False))
@@ -1020,6 +1149,12 @@ def toggle_disabled(user_id):
 def toggle_donor(user_id):
     _require_perm('manage_users')
     user = User.query.get_or_404(user_id)
+    if user.id == current_user.id:
+        flash('You cannot change your own donor status.', 'danger')
+        return redirect(url_for('admin.admin_dashboard'))
+    if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
+        flash('You cannot edit an account at or above your rank.', 'danger')
+        return redirect(url_for('admin.admin_dashboard'))
     user.is_donor = not bool(getattr(user, 'is_donor', False))
     db.session.commit()
     add_site_log('admin_action', f'{current_user.username} set donor={user.is_donor} for {user.username}.', actor_user_id=current_user.id)
@@ -1057,7 +1192,7 @@ def reset_password(user_id):
     from utils.security import trim_pw
     user = User.query.get_or_404(user_id)
     # Rank hierarchy: cannot reset the password of an equal-or-higher rank
-    if get_user_rank(user) in ('admin', 'elder_moderator') and get_user_rank(current_user) != 'admin':
+    if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
         flash('Only admins can reset passwords for staff accounts.', 'danger')
         return redirect(url_for('admin.admin_dashboard'))
     new_password = trim_pw(request.form.get('new_password', '').strip())
@@ -1065,6 +1200,7 @@ def reset_password(user_id):
         flash('New password cannot be empty.', 'danger')
         return redirect(url_for('admin.admin_dashboard'))
     user.password = bcrypt.generate_password_hash(new_password).decode('utf-8')
+    user.password_changed_at = datetime.utcnow()
     db.session.commit()
     add_site_log('admin_action', f'{current_user.username} reset password for {user.username}.', actor_user_id=current_user.id)
     flash(f'Password reset for {user.username}.', 'success')
@@ -1076,6 +1212,12 @@ def reset_password(user_id):
 def update_user_points(user_id):
     _require_perm('manage_users')
     user = User.query.get_or_404(user_id)
+    if user.id == current_user.id:
+        flash('You cannot set your own points.', 'danger')
+        return redirect(url_for('admin.admin_dashboard'))
+    if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
+        flash('You cannot edit an account at or above your rank.', 'danger')
+        return redirect(url_for('admin.admin_dashboard'))
     old_points = float(user.points or 0)
     try:
         points = float(request.form.get('points', user.points))
@@ -1098,12 +1240,18 @@ def delete_user(user_id):
         flash('Cannot delete your own account from admin panel.', 'danger')
         return redirect(url_for('admin.admin_dashboard'))
     # Rank hierarchy: only admins may delete staff accounts
-    if get_user_rank(user) in ('admin', 'elder_moderator') and get_user_rank(current_user) != 'admin':
+    if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
         flash('Only admins can delete staff accounts.', 'danger')
         return redirect(url_for('admin.admin_dashboard'))
     uname = user.username
-    db.session.delete(user)
-    db.session.commit()
+    from models import delete_user_and_dependents
+    try:
+        delete_user_and_dependents(user)
+    except Exception as exc:
+        db.session.rollback()
+        current_app.logger.warning('user delete failed for %s: %s', user_id, exc)
+        flash('Could not delete that account; related rows still reference it.', 'danger')
+        return redirect(url_for('admin.admin_user_edit', user_id=user_id))
     add_site_log('admin_action', f'{current_user.username} deleted user {uname}.', actor_user_id=current_user.id)
     flash(f'User {uname} deleted.', 'success')
     return redirect(url_for('admin.admin_dashboard'))
@@ -1125,12 +1273,7 @@ def admin_delete_user_media(user_id):
     setattr(u, f'{kind}_filename', None)
     db.session.commit()
     if fname:
-        try:
-            path = os.path.join(current_app.root_path, 'static', 'profile_media', fname)
-            if os.path.isfile(path):
-                os.remove(path)
-        except Exception:
-            pass
+        _remove_static_file('profile_media', fname)
     add_site_log('admin_action', f'{current_user.username} deleted {kind} for {u.username}.', actor_user_id=current_user.id)
     flash(f'{kind.title()} removed.', 'success')
     return redirect(url_for('admin.admin_dashboard'))
@@ -1148,12 +1291,7 @@ def admin_delete_level_thumbnail(level_id):
     lv.thumbnail_filename = None
     db.session.commit()
     if fname:
-        try:
-            path = os.path.join(current_app.root_path, 'static', 'level_thumbs', fname)
-            if os.path.isfile(path):
-                os.remove(path)
-        except Exception:
-            pass
+        _remove_static_file('level_thumbs', fname)
     add_site_log('admin_action', f'{current_user.username} deleted thumbnail for level "{lv.name}".', actor_user_id=current_user.id)
     flash('Thumbnail removed.', 'success')
     return redirect(url_for('admin.admin_dashboard'))
@@ -1783,10 +1921,7 @@ def admin_map_packs():
             mp = MapPack.query.get(mid)
             if mp:
                 if mp.thumbnail_filename:
-                    try:
-                        os.remove(os.path.join(current_app.root_path, 'static', 'mappack_thumbs', mp.thumbnail_filename))
-                    except Exception:
-                        pass
+                    _remove_static_file('mappack_thumbs', mp.thumbnail_filename)
                 db.session.delete(mp)
                 db.session.commit()
                 flash('Map pack deleted.', 'success')
@@ -1821,12 +1956,17 @@ def approve_song_submission(sub_id):
         if not level:
             flash('Cannot approve: no associated level found.', 'error')
             return redirect(url_for('admin.admin_song_submissions'))
-        src_path = os.path.join(current_app.root_path, 'static', 'pending_songs', sub.song_filename)
-        dst_path = os.path.join(current_app.root_path, 'static', 'songs', sub.song_filename)
+        src_path = _static_file_path('pending_songs', sub.song_filename)
+        dst_path = _static_file_path('songs', sub.song_filename)
+        if not src_path or not dst_path:
+            flash('Cannot approve: stored filename is invalid.', 'error')
+            return redirect(url_for('admin.admin_song_submissions'))
+        if not os.path.isfile(src_path):
+            flash('Cannot approve: the pending audio file is missing.', 'error')
+            return redirect(url_for('admin.admin_song_submissions'))
         try:
-            if os.path.exists(src_path):
-                os.makedirs(os.path.dirname(dst_path), exist_ok=True)
-                shutil.move(src_path, dst_path)
+            os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+            shutil.move(src_path, dst_path)
         except Exception as e:
             flash(f'Error moving file: {str(e)[:100]}', 'error')
             return redirect(url_for('admin.admin_song_submissions'))
@@ -1850,12 +1990,7 @@ def reject_song_submission(sub_id):
         sub.reviewed_at = datetime.utcnow()
         sub.reviewed_by_user_id = current_user.id
         db.session.commit()
-        try:
-            file_path = os.path.join(current_app.root_path, 'static', 'pending_songs', sub.song_filename)
-            if os.path.exists(file_path):
-                os.remove(file_path)
-        except Exception:
-            pass
+        _remove_static_file('pending_songs', sub.song_filename)
         flash(f'Song submission rejected: {sub.original_filename}', 'success')
     else:
         flash('Submission already processed.', 'info')
@@ -1889,12 +2024,7 @@ def edit_song_submission(sub_id):
 def delete_song_submission(sub_id):
     _require_perm('moderate_submissions')
     sub = SongSubmission.query.get_or_404(sub_id)
-    try:
-        file_path = os.path.join(current_app.root_path, 'static', 'pending_songs', sub.song_filename)
-        if os.path.exists(file_path):
-            os.remove(file_path)
-    except Exception:
-        pass
+    _remove_static_file('pending_songs', sub.song_filename)
     db.session.delete(sub)
     db.session.commit()
     flash('Song submission deleted.', 'success')
@@ -1988,6 +2118,8 @@ def admin_shop_edit(item_id):
 def admin_shop_delete(item_id):
     _require_perm('manage_settings')
     item = ShopItem.query.get_or_404(item_id)
+    # Live listings would otherwise keep charging buyers for a deleted item.
+    db.session.query(MarketListing).filter_by(item_id=item.id).delete()
     db.session.query(UserPurchase).filter_by(item_id=item.id).delete()
     db.session.delete(item)
     db.session.commit()
@@ -2000,8 +2132,12 @@ def admin_shop_delete(item_id):
 def admin_shop_award():
     _require_perm('manage_settings')
     if request.method == 'POST':
-        user_id = int(request.form.get('user_id', 0))
-        item_id = int(request.form.get('item_id', 0))
+        try:
+            user_id = int(request.form.get('user_id', 0) or 0)
+            item_id = int(request.form.get('item_id', 0) or 0)
+        except (TypeError, ValueError):
+            flash('User and item must be valid ids.', 'danger')
+            return redirect(url_for('admin.admin_shop_award'))
         if not user_id or not item_id:
             flash('User and item are required.', 'danger')
             return redirect(url_for('admin.admin_shop_award'))
@@ -2010,9 +2146,19 @@ def admin_shop_award():
         if not user or not item:
             flash('User or item not found.', 'danger')
             return redirect(url_for('admin.admin_shop_award'))
+        if user.id == current_user.id:
+            flash('Award shop items to another account, not yourself.', 'danger')
+            return redirect(url_for('admin.admin_shop_award'))
+        if get_user_rank(user) in ('mod', 'elder_moderator', 'admin') and get_user_rank(current_user) != 'admin':
+            flash('You cannot award items to an account at or above your rank.', 'danger')
+            return redirect(url_for('admin.admin_shop_award'))
+        if UserPurchase.query.filter_by(user_id=user.id, item_id=item.id).first():
+            flash(f'{user.username} already owns "{item.name}".', 'warning')
+            return redirect(url_for('admin.admin_shop_award'))
         purchase = UserPurchase(user_id=user.id, item_id=item.id)
         db.session.add(purchase)
         db.session.commit()
+        add_site_log('admin_action', f'{current_user.username} awarded "{item.name}" to {user.username}.', actor_user_id=current_user.id)
         flash(f'Awarded "{item.name}" to {user.username}.', 'success')
         return redirect(url_for('admin.admin_shop_award'))
     users = User.query.order_by(User.username).all()
@@ -2075,9 +2221,7 @@ def admin_idbbl_upload():
 def admin_idbbl_delete(img_id):
     _require_perm('manage_settings')
     img = SparkyImage.query.get_or_404(img_id)
-    path = os.path.join(current_app.root_path, 'static', 'sparky', img.filename)
-    if os.path.exists(path):
-        os.remove(path)
+    _remove_static_file('sparky', img.filename)
     db.session.delete(img)
     db.session.commit()
     add_site_log('sparky', f'Sparky image "{img.name}" deleted.', actor_user_id=current_user.id)
@@ -2160,6 +2304,7 @@ def admin_db_table(model_name):
     pagination = query.paginate(page=page, per_page=per_page, error_out=False)
     columns = [c.name for c in model.__table__.columns]
     rows_data = [{col: getattr(r, col) for col in columns} for r in pagination.items]
+    rows_data = _db_redact_rows(model, rows_data)
     models = [{'name': n, 'count': int(m.query.count() or 0), 'table': getattr(m, '__tablename__', n.lower())} for n, m in sorted(MODEL_MAP.items(), key=lambda x: x[0].lower())]
     return render_template('admin_db.html', selected=model_name, columns=columns, rows=rows_data, pagination=pagination, models=models, active_tab=tab, q=q, per_page=per_page, db_server='localhost', db_name='site')
 
@@ -2178,7 +2323,7 @@ def admin_db_structure(model_name):
 
 # Credentials and 2FA secrets never belong in a table export: a downloaded
 # CSV defeats every password hash and authenticator at once.
-_EXPORT_BLOCKED_COLS = {'password', 'totp_secret', 'api_token'}
+_EXPORT_BLOCKED_COLS = {'password', 'totp_secret', 'api_token', 'value', 'token'}
 
 
 def _csv_safe(value):
@@ -2199,6 +2344,9 @@ def admin_db_export(model_name):
     model = MODEL_MAP.get(model_name)
     if not model:
         abort(404)
+    # The Setting table is a permission table and a credential store in one.
+    if _db_table_name(model) in _DB_EXPORT_BLOCKED_TABLES:
+        abort(403)
     fmt = (request.args.get('fmt') or 'csv').strip().lower()
     limit = max(1, min(200000, safe_int(request.args.get('limit', 20000), default=20000, hi=200000)))
     cols = [c.name for c in model.__table__.columns if c.name not in _EXPORT_BLOCKED_COLS]
@@ -2234,11 +2382,22 @@ def admin_db_sql(model_name):
     if request.method == 'POST':
         sql_text = (request.form.get('sql') or '').strip()
         low = sql_text.strip().lower()
+        # SECURITY: a read-only connection still lets a query write files
+        # (VACUUM INTO, ATTACH) and read them (readfile/load_extension). Only a
+        # single SELECT/WITH statement is accepted here.
+        import re as _re_sql
+        _single = sql_text.rstrip(';')
+        _blocked_sql = _re_sql.search(
+            r'\b(attach|detach|pragma|vacuum|backup|load_extension|readfile|writefile|into|password|totp_secret|api_token|setting|login_link|user)\b', low)
+        if _re_sql.search(r';\s*\S', _single) or not (low.startswith('select') or low.startswith('with')) or _blocked_sql:
+            error = 'Only single, read-only SELECT queries are allowed here.'
         # SECURITY: read-only enforcement via a real SQLite read-only connection
         # (keyword blocklists are bypassable). Falls back to strict checks.
         import sqlite3 as _sq3
         ro_conn = None
         try:
+            if error:
+                raise RuntimeError('blocked')
             from flask import current_app as _ca
             _uri = _ca.config.get('SQLALCHEMY_DATABASE_URI', '')
             if 'sqlite:///' in _uri:
@@ -2247,6 +2406,10 @@ def admin_db_sql(model_name):
                     import os as _os
                     _p = _os.path.join(_ca.instance_path, _p)
                 ro_conn = _sq3.connect(f'file:{_p}?mode=ro', uri=True)
+                import time as _sql_time
+                _deadline = _sql_time.monotonic() + 5.0
+                ro_conn.set_progress_handler(
+                    lambda: 1 if _sql_time.monotonic() > _deadline else 0, 10000)
                 cur = ro_conn.execute(sql_text)
                 result_cols = [d[0] for d in cur.description] if cur.description else []
                 result_rows = [list(r) for r in cur.fetchmany(500)]
@@ -2255,10 +2418,13 @@ def admin_db_sql(model_name):
         except _sq3.Error as e:
             error = f'SQL error: {e}'
         except Exception:
-            # Fallback for non-sqlite backends (kept restrictive on purpose)
-            if not (low.startswith('select') or low.startswith('with')):
+            # Fallback for non-sqlite backends (kept restrictive on purpose).
+            # Never run a query the pre-check already refused.
+            if error:
+                pass
+            elif not (low.startswith('select') or low.startswith('with')):
                 error = 'Only SELECT queries are allowed here.'
-            elif any(b in low for b in ['insert', 'update', 'delete', 'drop', 'alter', 'create', 'pragma', 'attach']):
+            elif any(b in low for b in ['insert', 'update', 'delete', 'drop', 'alter', 'create', 'pragma', 'attach', 'vacuum', 'load_extension', 'readfile', 'writefile']):
                 error = 'This query contains a blocked keyword.'
             elif ';' in sql_text.rstrip(';'):
                 error = 'Only one statement at a time.'
@@ -2290,6 +2456,8 @@ def admin_db_operations(model_name):
     if not model:
         abort(404)
     models = _build_model_list()
+    if _db_table_locked(model) and request.method == 'POST':
+        abort(403)
     if request.method == 'POST':
         action = (request.form.get('action') or '').strip().lower()
         tbl = getattr(model, '__tablename__', '')
@@ -2347,6 +2515,9 @@ def admin_db_insert(model_name):
     if not model:
         abort(404)
     models = _build_model_list()
+    if _db_table_locked(model):
+        abort(403)
+    protected = _db_protected_for(model)
     cols = []
     try:
         for c in model.__table__.columns:
@@ -2359,6 +2530,8 @@ def admin_db_insert(model_name):
             if c.get('primary_key'):
                 continue
             k = c.get('name')
+            if k in protected:
+                continue
             v = request.form.get(k)
             if v is None:
                 continue
@@ -2405,6 +2578,9 @@ def admin_db_import(model_name):
     if not model:
         abort(404)
     models = _build_model_list()
+    if _db_table_locked(model):
+        abort(403)
+    protected = _db_protected_for(model)
     columns = [c.name for c in model.__table__.columns]
     if request.method == 'POST':
         file = request.files.get('file')
@@ -2430,6 +2606,10 @@ def admin_db_import(model_name):
             bad = [f for f in fields if f not in columns]
             if bad:
                 flash('CSV has unknown columns: ' + ', '.join(bad), 'danger')
+                return redirect(url_for('admin.admin_db_import', model_name=model_name))
+            blocked = [f for f in fields if f in protected]
+            if blocked:
+                flash('CSV contains protected columns: ' + ', '.join(blocked), 'danger')
                 return redirect(url_for('admin.admin_db_import', model_name=model_name))
             inserted = 0
             for row in reader:
@@ -2485,12 +2665,24 @@ def admin_db_delete(model_name, row_id):
     model = MODEL_MAP.get(model_name)
     if not model:
         abort(404)
+    if _db_table_locked(model):
+        abort(403)
     row = model.query.get_or_404(row_id)
     if model_name == 'User' and row.id == current_user.id:
         flash('Cannot delete your own account.', 'danger')
         return redirect(url_for('admin.admin_db_table', model_name=model_name))
-    db.session.delete(row)
-    db.session.commit()
+    _uid = getattr(row, 'user_id', None)
+    if model_name == 'User':
+        from models import delete_user_and_dependents
+        delete_user_and_dependents(row)
+    else:
+        db.session.delete(row)
+        db.session.commit()
+    if _db_table_name(model) == 'record' and _uid:
+        try:
+            recalc_user_points_for_users([int(_uid)])
+        except Exception:
+            pass
     add_site_log('admin_action', f'{current_user.username} deleted {model_name} #{row_id} via DB editor.', actor_user_id=current_user.id)
     flash(f'{model_name} #{row_id} deleted.', 'success')
     return redirect(url_for('admin.admin_db_table', model_name=model_name))
@@ -2503,14 +2695,13 @@ def admin_db_edit(model_name, row_id):
     model = MODEL_MAP.get(model_name)
     if not model:
         abort(404)
+    if _db_table_locked(model):
+        abort(403)
     row = model.query.get_or_404(row_id)
     # SECURITY: never editable via the DB editor - privilege/credential fields
-    _PROTECTED_COLS = {
-        'id', 'password', 'submitted_at', '_csrf_token',
-        'is_admin', 'is_mod', 'rank', 'api_token', 'discord_id',
-    }
+    protected = _db_protected_for(model) | {'_csrf_token'}
     for key, value in request.form.items():
-        if key in _PROTECTED_COLS:
+        if key in protected:
             continue
         if hasattr(row, key):
             cur = getattr(row, key)
@@ -2535,6 +2726,10 @@ def admin_db_edit(model_name, row_id):
 @login_required
 def download_db():
     _require_perm('admin_db')
+    # The snapshot contains every password hash and TOTP seed. Callable from the
+    # DB editor would let a delegated admin_db holder walk away with all of them.
+    if get_user_rank(current_user) != 'admin':
+        abort(403)
     from werkzeug.exceptions import NotFound
     uri = current_app.config.get('SQLALCHEMY_DATABASE_URI', '')
     if uri.startswith('sqlite:///'):
@@ -2546,7 +2741,9 @@ def download_db():
         raise NotFound()
     # Take a consistent snapshot instead of streaming the live file, and record
     # who exported the whole database. It contains every account row.
-    tmp = os.path.join(current_app.instance_path, f'db-export-{uuid.uuid4().hex}.db')
+    import tempfile as _tempfile
+    _tmp_dir = _tempfile.mkdtemp(prefix='bl-db-export-')
+    tmp = os.path.join(_tmp_dir, f'db-export-{uuid.uuid4().hex}.db')
     try:
         import sqlite3 as _sq3
         src_conn = _sq3.connect(path)
@@ -2559,12 +2756,16 @@ def download_db():
             dst_conn.close()
     except Exception as exc:
         current_app.logger.warning('database export snapshot failed: %s', exc)
+        try:
+            shutil.rmtree(_tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
         flash('Could not create a database snapshot.', 'danger')
         return redirect(url_for('admin.admin_db'))
     add_site_log('admin_action', f'{current_user.username} downloaded the full database.',
                  actor_user_id=current_user.id)
     resp = send_file(tmp, as_attachment=True, download_name='database.db')
-    resp.call_on_close(lambda: os.path.exists(tmp) and os.remove(tmp))
+    resp.call_on_close(lambda: shutil.rmtree(_tmp_dir, ignore_errors=True))
     return resp
 
 

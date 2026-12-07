@@ -190,8 +190,10 @@ def send_discord_message(content: str, event_type: str = 'event'):
     url = sh.get_setting('discord_webhook_url') or WEBHOOK_URL
     if not url:
         return
-    ok, _ = post_discord_webhook(url, content)
-    return ok
+    # Announcements are best-effort; never make the user's request wait on
+    # Discord or fail because the webhook is slow.
+    threading.Thread(target=post_discord_webhook, args=(url, content), daemon=True).start()
+    return True
 
 
 def send_discord_log_message(content: str):
@@ -300,8 +302,9 @@ def discord_log_payload(event_type: str, message: str, actor_user_id=None):
             endpoint = str(request.endpoint or '')
             method = str(request.method or '').upper()
             path = str(request.path or '')
-            full_url = str(request.url or '')
-            req_bits = [b for b in [endpoint, f'{method} {path}' if method and path else '', full_url] if b]
+            # Never log the full URL: query strings carry magic-link tokens,
+            # OAuth codes and captcha answers straight into Discord.
+            req_bits = [b for b in [endpoint, f'{method} {path}' if method and path else ''] if b]
             if req_bits:
                 fields.append({"name": "Request", "value": _truncate_text('\n'.join(req_bits), 1024), "inline": False})
         except Exception:
@@ -347,14 +350,17 @@ def add_site_log(event_type: str, message: str, actor_user_id=None, send_to_disc
     if not event_allowed('discord_log_webhook_events', ev):
         return
     try:
+        # Build the payload while the request context still exists, then send it
+        # off-thread: a slow or unreachable Discord endpoint must not add six
+        # seconds to a user action (or hold the request thread at all).
         url = sh.get_setting('discord_logs_webhook_url') or LOG_WEBHOOK_URL
         payload = discord_log_payload(ev, msg, actor_user_id=actor_user_id)
         if url:
-            ok, _ = post_discord_webhook_payload(url, payload)
-            if ok:
-                return
-        # Fallback to plain text
-        send_discord_log_message(f'[{ev}] {msg}'.strip()[:1900])
+            threading.Thread(target=post_discord_webhook_payload, args=(url, payload),
+                             daemon=True).start()
+            return
+        threading.Thread(target=send_discord_log_message,
+                         args=(f'[{ev}] {msg}'.strip()[:1900],), daemon=True).start()
     except Exception:
         pass
 

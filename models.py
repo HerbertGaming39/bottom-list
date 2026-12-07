@@ -316,3 +316,37 @@ class UserBlock(db.Model):
 
     def has_option(self, key):
         return self.options.get(key, True)
+
+
+def delete_user_and_dependents(user):
+    """Delete a user together with the rows that would block the delete.
+
+    SQLite enforces NOT NULL foreign keys, while several relationships are
+    declared without a cascade. Deleting the User first therefore fails (or
+    silently re-enables the account) depending on load order. Purge the
+    dependent rows explicitly, then remove the account.
+    """
+    uid = user.id
+    db.session.query(UserBlock).filter(
+        db.or_(UserBlock.blocker_id == uid, UserBlock.blocked_id == uid)
+    ).delete(synchronize_session=False)
+    db.session.query(MarketListing).filter_by(seller_id=uid).delete(synchronize_session=False)
+    db.session.query(CustomList).filter_by(creator_user_id=uid).delete(synchronize_session=False)
+    db.session.query(LevelSubmission).filter_by(user_id=uid).delete(synchronize_session=False)
+    db.session.query(LevelSubmission).filter_by(reviewed_by_user_id=uid).update(
+        {LevelSubmission.reviewed_by_user_id: None}, synchronize_session=False)
+    db.session.query(SongSubmission).filter_by(reviewed_by_user_id=uid).update(
+        {SongSubmission.reviewed_by_user_id: None}, synchronize_session=False)
+    db.session.query(NewsPost).filter_by(author_user_id=uid).delete(synchronize_session=False)
+    db.session.query(LoginLink).filter(db.or_(
+        LoginLink.user_id == uid, LoginLink.created_by_user_id == uid
+    )).delete(synchronize_session=False)
+    db.session.query(ClanJoinRequest).filter_by(user_id=uid).delete(synchronize_session=False)
+    db.session.query(SparkyImage).filter_by(submitted_by_user_id=uid).update(
+        {SparkyImage.submitted_by_user_id: None}, synchronize_session=False)
+    db.session.query(SiteLog).filter_by(actor_user_id=uid).update(
+        {SiteLog.actor_user_id: None}, synchronize_session=False)
+    db.session.query(Clan).filter_by(owner_user_id=uid).update(
+        {Clan.owner_user_id: None}, synchronize_session=False)
+    db.session.delete(user)
+    db.session.commit()

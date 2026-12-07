@@ -109,6 +109,9 @@
             <form method="POST" action="" class="flex gap-2 items-center">
                 <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="2fa_enable">
+                {% if current_user.password %}
+                <input type="password" name="current_password" placeholder="Current password" autocomplete="current-password" class="bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-white">
+                {% endif %}
                 <input type="text" name="totp_code" placeholder="123456" inputmode="numeric" autocomplete="one-time-code" class="w-32 bg-slate-900 border border-slate-700 rounded px-3 py-2 text-sm text-white font-mono">
                 <button type="submit" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-lg">Confirm & enable</button>
             </form>
