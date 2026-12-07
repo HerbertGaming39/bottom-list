@@ -36,6 +36,31 @@ from utils.security import (
 app = create_app()
 application = app          # WSGI alias
 
+
+class _DropSpoofableForwarding:
+    """Remove forwarding headers that must never select host or client IP.
+
+    Older/config-local wrappers applied ProxyFix with x_host=1 and x_for=1,
+    which let a request choose request.host and request.remote_addr. Strip
+    those headers before any such wrapper sees them. X-Forwarded-Proto is
+    retained for the scheme-only ProxyFix below.
+    """
+    _UNTRUSTED = (
+        'HTTP_X_FORWARDED_HOST', 'HTTP_X_FORWARDED_FOR',
+        'HTTP_X_FORWARDED_PORT', 'HTTP_X_FORWARDED_PREFIX',
+    )
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        for key in self._UNTRUSTED:
+            environ.pop(key, None)
+        return self.wsgi_app(environ, start_response)
+
+
+app.wsgi_app = _DropSpoofableForwarding(app.wsgi_app)
+
 # Cloudflare Tunnel terminates TLS and forwards X-Forwarded-Proto. Trust it for
 # scheme only (never the host), so generated absolute URLs are https:// instead
 # of http://. The origin port stays bound to 127.0.0.1.

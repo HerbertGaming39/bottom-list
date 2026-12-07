@@ -8,6 +8,8 @@ import urllib.parse
 import urllib.request
 import urllib.error
 import json
+import threading
+import time
 from datetime import datetime
 
 from flask import (Blueprint, render_template, redirect, url_for, flash,
@@ -58,20 +60,65 @@ def _safe_next(raw: str, fallback: str = '') -> str:
     return fallback
 
 
+# The address-based rate limit alone lets an attacker who holds the Discord
+# account try codes from many addresses. Count failures on the account too.
+_TOTP_FAILURES: dict[str, list[float]] = {}
+_TOTP_FAIL_LOCK = threading.Lock()
+_TOTP_FAIL_LIMIT = 10
+_TOTP_FAIL_WINDOW = 900
+
+
+def _totp_failure_key(user) -> str:
+    try:
+        return str(int(user.id))
+    except Exception:
+        return str(getattr(user, 'id', ''))
+
+
+def _totp_locked(user) -> bool:
+    key = _totp_failure_key(user)
+    now = time.time()
+    with _TOTP_FAIL_LOCK:
+        hits = [t for t in (_TOTP_FAILURES.get(key) or []) if (now - t) < _TOTP_FAIL_WINDOW]
+        if hits:
+            _TOTP_FAILURES[key] = hits
+        else:
+            _TOTP_FAILURES.pop(key, None)
+        return len(hits) >= _TOTP_FAIL_LIMIT
+
+
+def _note_totp_failure(user) -> None:
+    key = _totp_failure_key(user)
+    now = time.time()
+    with _TOTP_FAIL_LOCK:
+        hits = [t for t in (_TOTP_FAILURES.get(key) or []) if (now - t) < _TOTP_FAIL_WINDOW]
+        hits.append(now)
+        _TOTP_FAILURES[key] = hits[-_TOTP_FAIL_LIMIT:]
+
+
+def _clear_totp_failures(user) -> None:
+    with _TOTP_FAIL_LOCK:
+        _TOTP_FAILURES.pop(_totp_failure_key(user), None)
+
+
 def _totp_ok(user, code: str) -> bool:
     """Verify a TOTP code and make it single-use.
 
     The matched 30-second counter is stored on the user; a code whose counter
     is not greater than the last accepted one is rejected. That closes replay
     inside the +/-1 step drift window (a code stays valid ~90s otherwise).
+    Failures are also counted per account, not only per client address.
     """
     from utils.security import (
         totp_verify_counter, encrypt_totp_secret, decrypt_totp_secret,
         totp_secret_is_encrypted,
     )
+    if _totp_locked(user):
+        return False
     raw_secret = getattr(user, 'totp_secret', None)
     counter = totp_verify_counter(raw_secret, code)
     if counter is None:
+        _note_totp_failure(user)
         return False
     # Claim the counter with a single conditional UPDATE. A read-check-write
     # lets two concurrent requests submit the same code and both succeed.
@@ -89,6 +136,7 @@ def _totp_ok(user, code: str) -> bool:
         )
         if claimed.rowcount != 1:
             db.session.rollback()
+            _note_totp_failure(user)
             return False
         db.session.commit()
         # The UPDATE bypassed the identity map; reload before the caller uses it.
@@ -99,6 +147,7 @@ def _totp_ok(user, code: str) -> bool:
         except Exception:
             pass
         return False
+    _clear_totp_failures(user)
     return True
 
 

@@ -2612,6 +2612,12 @@ def admin_db_operations(model_name):
     if request.method == 'POST':
         action = (request.form.get('action') or '').strip().lower()
         tbl = getattr(model, '__tablename__', '')
+        # admin_db is a delegated permission. Emptying or dropping a table is
+        # not an editor action: it can destroy the account and settings tables
+        # that the rest of the site depends on.
+        if action in ('empty', 'drop') and get_user_rank(current_user) != 'admin':
+            flash('Only administrators can empty or drop tables.', 'danger')
+            return redirect(url_for('admin.admin_db_table', model_name=model_name))
         if action == 'empty':
             try:
                 db.session.execute(sa_text(f'DELETE FROM {tbl}'))
@@ -2819,10 +2825,19 @@ def admin_db_delete(model_name, row_id):
     if _db_table_locked(model):
         abort(403)
     row = model.query.get_or_404(row_id)
+    # Deleting an account through the DB editor bypasses the user editor's
+    # rank checks and is never a delegated database-editing action.
+    if model_name == 'User' and get_user_rank(current_user) != 'admin':
+        flash('Only administrators can delete accounts from the DB editor.', 'danger')
+        return redirect(url_for('admin.admin_db_table', model_name=model_name))
     if model_name == 'User' and row.id == current_user.id:
         flash('Cannot delete your own account.', 'danger')
         return redirect(url_for('admin.admin_db_table', model_name=model_name))
     _uid = getattr(row, 'user_id', None)
+    if model_name == 'Record' and getattr(row, 'status', '') == 'approved':
+        # The review route revokes a payout before deleting an approved record;
+        # the DB editor must not leave the bcoins behind.
+        _revoke_record_bcoins(row, db.session.get(Level, row.level_id), commit=False)
     if model_name == 'User':
         from models import delete_user_and_dependents
         delete_user_and_dependents(row)
